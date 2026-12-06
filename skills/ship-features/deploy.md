@@ -20,7 +20,7 @@ A run starts at `startedAt`, and a completed run ends at `updatedAt`. A run can 
 - **Deploy runs** are the runs of the first list without the conclusion `skipped`. A skipped run deployed nothing, so it hides no failed deploy.
 - **Production is current** when the newest deploy run passed, and no push run of `ci.workflow` on the base ended after that deploy run started.
 - **The production commit** is the `headSha` of the last push run of `ci.workflow` that ended before the newest passed deploy run started.
-- **A run in progress.** While a deploy run or a push run of `ci.workflow` on the base is queued or in progress, wait for it with the limits of [After each merge](#after-each-merge), then read again. A user merge can start these runs.
+- **A run that is not completed.** While a deploy run or a push run of `ci.workflow` on the base has a `status` other than `completed`, wait for it with the limits of [After each merge](#after-each-merge), then read again. This holds for `queued`, `pending`, `waiting`, `requested`, `in_progress` and each status that this file does not name. GitHub shows a run that a `concurrency` group holds as `pending`. A user merge can start these runs.
 
 **Deploy check of preflight and Resume.** With merge on and `deploy.workflow`, read the deploy state. When the newest deploy run failed and the run has no `--hammer`, the run merges nothing onto a production that is behind. Stop, and name that run. With `--hammer`, name it in the message of preflight point 6 and continue.
 
@@ -28,7 +28,7 @@ A run starts at `startedAt`, and a completed run ends at `updatedAt`. A run can 
 
 Each path to a merge, and each `REBASE` message for a merge, goes through the whole gate from point 1. These paths are an approved review, the `pr_open` report after a rebase, a Resume, a `--merge` flag on an approved pull request, a `deploy_behind` slice whose production is current, and each wait inside the gate. Each pass reads each value again. No value of an earlier pass counts. Between the last read and the action, wait for nothing.
 
-**A merge of this run** is a merge of a pull request whose slice has merge point 8 or 9 in `next`. Point 8 writes `next` before its command, so the ledger names each merge that this run can have started. A pass that starts while `next` names point 8 keeps that `next` until point 2 reads the pull request. Each other merge is a merge of the user.
+**A merge of this run** is a merge of a pull request whose slice has `merge issued` or merge point 9 in `next`. Point 8 writes `merge issued` before its command, so the ledger names each merge that this run can have started. A pass that starts while `next` is `merge issued` keeps that `next` until point 2 reads the pull request. Each other merge is a merge of the user.
 
 1. **Mode.** Read `merge` of the ledger. A `--no-merge` of a Resume wrote it before this point. False: set the status `approved` as "Merge off" of step 6 says. When `base_sha` is set and the `REBASE` message did not go out, set `base_sha` to null. Merge nothing, and send no `REBASE`.
 2. **Pull request.** `gh pr view <number> --json state,baseRefName,headRefOid,autoMergeRequest,mergeCommit`.
@@ -46,7 +46,7 @@ Each path to a merge, and each `REBASE` message for a merge, goes through the wh
 
    Exit 0 with `none` passes. `queue` parks the slice with `needs_user`, because a queue merges after this gate, so the run never puts a pull request into a queue. Each other result is a failed read.
 4. **User items.** The pull request has none of the items of the section `merge.user_items` of `rules.file` on the base branch. Check each item against `gh pr diff <number>` and the explanation of the last review. A "Scope" bullet that the approved plan gives to a later pull request is not a missing bullet. When an item applies, park the slice with `user_item`, name the item in `reason`, and leave the pull request open.
-5. **Deploy.** Only with `deploy.workflow`. Read the [deploy state](#deploy-state), and wait for a run in progress. When the newest deploy run failed and the run has no `--hammer`, merge nothing, and write a `pause` with `deploy_failed`. With `--hammer` and production not current, apply [Guard for migrations](#guard-for-migrations).
+5. **Deploy.** Only with `deploy.workflow`. Read the [deploy state](#deploy-state), and wait for each run that is not completed. When the newest deploy run failed and the run has no `--hammer`, merge nothing, and write a `pause` with `deploy_failed`. With `--hammer` and production not current, apply [Guard for migrations](#guard-for-migrations).
 6. **Base.** Read the tip of the base from GitHub, fetch that commit, and check that it is an ancestor of the head:
 
    ```bash
@@ -61,7 +61,13 @@ Each path to a merge, and each `REBASE` message for a merge, goes through the wh
    - The output "no checks reported" passes only when the config has no `ci.workflow`. With `ci.workflow`, it is a failed check.
    - A pending check: wait with `gh pr checks <number> --watch` as [Turns](SKILL.md#turns) waits for a command, then start again at point 1.
    - Each other non-zero exit is a failed check. Send the `CHECKS` message and write `owner: sub_session`. The fix gives a new head and a new round.
-8. **Merge.** Write merge point 8 with `approved_sha` and the time in epoch seconds in `next`. Then run `gh pr merge <number> --<merge.method> --match-head-commit <approved_sha>`, without `--auto`. `--match-head-commit` takes the SHA of 40 characters, and GitHub merges only when the head is that SHA.
+8. **Merge.** `<pid file>` is `slice-<id>/merge.pid` in the run directory. Run `rm -f <pid file>`. When the file still exists, merge nothing, and park the slice with `needs_user` and the path. Write `merge issued` with `approved_sha` in `next`. Then start the command so that its pid is in `<pid file>` before the request starts:
+
+   ```bash
+   sh -c 'echo $$ > <pid file> && exec gh pr merge <number> --repo <host>/<repo> --<merge.method> --match-head-commit <approved_sha>'
+   ```
+
+   The command has no `--auto`. `--match-head-commit` takes the SHA of 40 characters, and GitHub merges only when the head is that SHA.
 
 After the merge:
 
@@ -77,7 +83,7 @@ Each merge with `deploy.workflow` deploys. The start of a run with merge on is t
 Only merge point 6 starts a rebase, so the gate checked the mode before it.
 
 1. In the worktree, `<old base>` is `git merge-base <tip> <approved_sha>`. The pull request has merge commits when `git rev-list --merges <old base>..<approved_sha>` prints a line. Write `base_sha` (`<old base>`), the `next` "send REBASE", and a new turn out prefix to the ledger, as [Turns](SKILL.md#turns), point 1, says. Send the `REBASE` message of [session-brief.md](session-brief.md) with `<approved_sha>`. Use the merge form when the pull request has merge commits, else the rebase form. Then write the `next` "compare the ranges after the pr_open report" and `owner: sub_session`.
-2. A `pr_open` report of a pull request with `base_sha` comes back here, not to a review round. `<new base>` is `git merge-base <base.remote>/<base.branch> <new head>` after a fetch. The shortcut applies only when neither `<base_sha>..<approved_sha>` nor `<new base>..<new head>` has a merge commit, because `git range-diff` leaves out merge commits. With the shortcut, run `git range-diff <base_sha>..<approved_sha> <new base>..<new head>` in the worktree. When each patch is the same (each line of the output has `=`), read `gh pr checks <number>` on the new head. While a check is pending, wait with `gh pr checks <number> --watch` as [Turns](SKILL.md#turns) waits for a command, then run this point again from its start. When the checks pass, write the new head to `approved_sha`, set `base_sha` to null, and start the gate at point 1. A failed check is one of the other cases. In each other case, set `base_sha` to null and start a new round at point 1 of [review.md](review.md).
+2. A `pr_open` report of a pull request with `base_sha` comes back here, not to a review round. `<new base>` is `git merge-base <base.remote>/<base.branch> <new head>` after a fetch. The shortcut applies only when neither `<base_sha>..<approved_sha>` nor `<new base>..<new head>` has a merge commit, because `git range-diff` leaves out merge commits. With the shortcut, run `git range-diff <base_sha>..<approved_sha> <new base>..<new head>` in the worktree. When each patch is the same (each line of the output has `=`), read `gh pr checks <number>` on the new head with the rules of merge point 7. Exit 0 passes. The output "no checks reported" passes only when the config has no `ci.workflow`. While a check is pending, wait with `gh pr checks <number> --watch` as [Turns](SKILL.md#turns) waits for a command, then run this point again from its start. When the checks pass, write the new head to `approved_sha`, set `base_sha` to null, and start the gate at point 1. Each other result is a failed check, and a failed check is one of the other cases. In each other case, set `base_sha` to null and start a new round at point 1 of [review.md](review.md).
 3. A `blocked` report after a `REBASE` message, for example a push that GitHub rejected because the branch has a commit that the worktree has not, sets `base_sha` to null and starts a new round at point 1 of [review.md](review.md).
 
 ## After each merge
@@ -101,6 +107,8 @@ gh run view <workflow run id> --json status,conclusion,headSha,url
 | The deploy run ends | `deploy.limit_minutes` after it starts |
 
 Without `deploy.workflow`, only the first row applies, and a passed `ci.workflow` run ends the wait.
+
+**Merge off.** Read `merge` of the ledger before each step of these waits. When it is false, the waits only read GitHub. They run no `gh run rerun`, no `gh workflow run`, and no other command that can start `ci.workflow` or `deploy.workflow`. A failed run then stops the whole run, as without `--hammer`.
 
 **Without `--hammer`.** The next merge of the run starts only after the deploy passes. A failed run of `ci.workflow` or `deploy.workflow`, or a run that passes its limit, stops the whole run. Go to step 7 and put the failed run first in the report. The user decides the revert or the rollback.
 

@@ -29,7 +29,16 @@ The skill has no model id and no effort level. A role without a flag uses the de
 
 - **Main checkout.** The first `worktree` line of `git worktree list --porcelain`. Each path of the config is relative to it.
 - **State directory.** `state_dir` in the main checkout. Git ignores it. [ledger.md](ledger.md) has its layout, the ledger schema, the status values, the owner of each stop point, the pause reasons and the park reasons.
-- **Run.** `<state_dir>/runs/<run id>/`. The run id is `<YYYYMMDD-HHMM>-<8 random hex characters>`. Run `mkdir -p <state_dir>/runs`, then create the run directory with `mkdir` without `-p`. When that `mkdir` fails and the directory exists, make a new id. Each other failure stops the run.
+- **Run.** `<state_dir>/runs/<run id>/`. The run id is `<YYYYMMDD-HHMM>-<8 random hex characters>`. Before the first `mkdir`, check in the main checkout that `<state_dir>` is inside it after each symbolic link. A failure stops the run, and names the path:
+
+  ```bash
+  cd <main checkout> && top=$(pwd -P) && d=<state_dir> || exit 1
+  while [ ! -e "$d" ] && [ ! -L "$d" ]; do d=$(dirname "$d"); done
+  p=$(cd -P "$d" && pwd) || exit 1
+  case "$p/" in "$top"/?*) ;; *) exit 1 ;; esac
+  ```
+
+  Then run `mkdir -p <state_dir>/runs`, then create the run directory with `mkdir` without `-p`. When that `mkdir` fails and the directory exists, make a new id. Each other failure stops the run.
 - **One writer.** This session is the only writer of its run directory. Write the ledger to `run.json.tmp` in the run directory, then rename it to `run.json` with `mv`. Write `orchestrator.updated_at` with each write. Read the ledgers of other runs and write none of them. No script writes a ledger.
 - **Unique names.** The ledger has a counter for each kind of file: `turn` of each slice, `round` and `try` of each pull request, and `probe` of the run. Add 1 to the counter and write the ledger before you start the process that writes the files. So two processes never get one out prefix. A counter that names files never goes down, so no out prefix is used again.
 - **Brief.** `slice-<id>/brief.md` in the run directory, the first prompt of the sub session. [session-brief.md](session-brief.md) has the template and the later messages.
@@ -70,7 +79,7 @@ This is how each step runs a turn of a sub session, a review or a probe. Each ve
 
 ## 1. Preflight
 
-1. **Config.** With `--config <file>`, read that file, for a config that is not on the base branch yet. Without it, read `base.remote` and `base.branch` from `.ship-features.yml` of the main checkout (defaults `origin` and `main`), run `git fetch <base.remote> <base.branch>`, and read `.ship-features.yml` again with `git show <base.remote>/<base.branch>:.ship-features.yml`. The config of the base is the config of the run. Fill each default of [config.md](config.md) and check the config against [config.schema.json](schemas/config.schema.json). Stop on an unknown key, a wrong type or a path that the schema rejects, and name it. Only then create the run directory as [State](#state) says, so no directory comes from a config that failed. Then set the modes, before the checks of point 2 read them. `--merge` and `--no-merge` set the merge mode, default `merge.enabled`. A Resume keeps `merge` of the ledger unless the call has one of these flags. `--hammer` works only with merge on. [deploy.md](deploy.md) has its rules.
+1. **Config.** With `--config <file>`, read that file, for a config that is not on the base branch yet. Without it, read `base.remote` and `base.branch` from `.ship-features.yml` of the main checkout (defaults `origin` and `main`), run `git fetch <base.remote> <base.branch>`, and read `.ship-features.yml` again with `git show <base.remote>/<base.branch>:.ship-features.yml`. The config of the base is the config of the run. Fill each default of [config.md](config.md) and check the config against [config.schema.json](schemas/config.schema.json). Stop on an unknown key, a wrong type or a path that the schema rejects, and name it. Only then create the run directory as [State](#state) says, so no directory comes from a config that failed. Then set the modes, before the checks of point 2 read them. `--merge` and `--no-merge` set the merge mode, default `merge.enabled`. A Resume keeps `merge` of the ledger unless the call has one of these flags. `--hammer` with merge off stops the call before it writes anything, and names both flags. `--no-merge` without `--hammer` sets the hammer mode to false. [deploy.md](deploy.md) has the rules of the modes.
 2. **Tools.** Stop and tell the user what is missing when one of these fails. With `--dry-run`, put each failure in the result and continue.
    - `git`, `gh` and `jq` exist. `git fetch <base.remote> <base.branch>` passes. `gh auth status --hostname <host>` passes.
    - With merge on, read `gh api --hostname <host> repos/<repo> --jq .delete_branch_on_merge` for the message of point 6. A failed read is a failed check.
@@ -96,12 +105,12 @@ Done when `run.json` is valid by [run.schema.json](schemas/run.schema.json), eac
 
 ### Probes
 
-`<k>` is the `probe` counter of the ledger after you added 1 to it. `<probe>` is `<worktree_dir>/<run id>-probe-<k>`. Each probe after a Resume or a changed flag gets a new `<k>`, so it never meets the files or the branch of an old probe.
+`<k>` is the `probe` counter of the ledger after you added 1 to it. `<probe>` is `<worktree_dir>/<run id>.probe-<k>`. A slice id has no dot, so a probe never has the path `<worktree_dir>/<run id>-<slice id>` of a slice. Each probe after a Resume or a changed flag gets a new `<k>`, so it never meets the files or the branch of an old probe.
 
-1. **Worktree.** The base must not have the file `ship-features-probe-<run id>.txt`. Run:
+1. **Worktree.** The base must not have the file `ship-features-probe-<run id>.txt`. Run these lines. When one fails, the probe fails, and no later command of the probe runs:
 
    ```bash
-   git worktree add <probe> -b ship-features-probe-<run id>-<k> <base.remote>/<base.branch>
+   git worktree add <probe> -b ship-features-probe-<run id>-<k> <base.remote>/<base.branch> || exit 1
    cd <probe> && echo "ship-features probe <k>" > ship-features-probe-<run id>.txt && git add ship-features-probe-<run id>.txt
    git -C <probe> -c user.name=ship-features -c user.email=ship-features@localhost commit -q --no-verify -m "Add the ship-features probe line"
    ```
@@ -164,7 +173,7 @@ Done when `approved_sha` equals the head of the pull request on GitHub, each fin
 
 **Merge on.** Each slice whose head equals `approved_sha` goes through the merge gate of [deploy.md](deploy.md) from point 1. That file also has the rebase rule, the waits and hammer mode.
 
-After the merge of the last pull request of the plan, set the status `merged`. For a plan with a later pull request, set the status `building`, send the `NEXT` message with the branch from `pr_branches`, write `owner: sub_session`, and wait for the next `pr_open` report. Then give each `waiting` slice whose slices are now on the base branch the status `queued`, and write its brief.
+After the merge of the last pull request of the plan, set the status `merged`. For a plan with a later pull request, set the status `building`, send the `NEXT` message with the branch from `pr_branches`, write `owner: sub_session`, and wait for the next `pr_open` report. Then give each `waiting` slice whose slices are now on the base branch the status `queued`, and write its brief. A slice of this ledger is on the base branch only with the status `merged`, after the last pull request of its plan. A spec on the base branch does not free its dependents earlier.
 
 Done when the slice has the status `approved`, `merged` or `parked`, and the ledger has no `waiting` slice whose slices are all on the base branch.
 
@@ -181,7 +190,7 @@ Stop and write the final report when one of these is true:
 
 **Notices.** Send one notice for each of these events: the final report, a stall, a failed run of `ci.workflow` or `deploy.workflow`, a `pause`, and a slice parked with `needs_user`. An event that also ends the run gets one notice. Write the text to `<run directory>/notice.txt`. When `notify.command` of the ledger is not null, run `sh -c "$(jq -r .config.notify.command <run directory>/run.json)" ship-features "$(cat <run directory>/notice.txt)"`. The command reads the text as `$1`, so the text is data and never shell source. When your agent has a tool that sends a notice to the user, send the text with it too.
 
-**End of a run.** Before you write `ended_at`, run `wait.sh` with the limit 1 on each launch of the ledger. For each `timeout` or `stalled`, run `stop <out prefix>` of the adapter. Keep `out_prefix` and `next` until `wait.sh` reports `done`, `dead`, `stopped` or `not_started` for that launch, so a Resume still finds it. Then handle `done` and `dead` as [Turns](#turns), point 4, says. For `stopped`, write `owner: orchestrator` and the action that continues the launch in `next`. For a turn, that is `CONTINUE` with a new out prefix. For a review, that is the next `<try>` of the same round. A launch that never started gives `not_started` after the grace of `wait.sh`, and keeps its `next`. Then write `ended_at` with the final report.
+**End of a run.** Before you write `ended_at`, run `wait.sh` with the limit 1 on each launch of the ledger. For each `timeout` or `stalled`, run `stop <out prefix>` of the adapter. Keep `out_prefix` and `next` until `wait.sh` reports `done`, `dead`, `stopped` or `not_started` for that launch, so a Resume still finds it. While the run ends, read a `done` as [Turns](#turns), point 4, says, and write its result and its next action to the ledger. Send no message, approve no gate, and start no turn, review or probe. For `dead`, write the action of [Resume](#resume), point 3, in `next`, and do not run it. For `stopped`, write `owner: orchestrator` and the action that continues the launch in `next`. For a turn, that is `CONTINUE` with a new out prefix. For a review, that is the next `<try>` of the same round. A launch that never started gives `not_started` after the grace of `wait.sh`, and keeps its `next`. Then write `ended_at` with the final report. A Resume continues from the ledger.
 
 The final report is one message in `report.language`. With `--hammer`, it starts with the deploy section of [deploy.md](deploy.md). Then comes this table, in the order of the ledger:
 
@@ -195,7 +204,7 @@ Done when each requested slice has a row, each pull request of the ledger has it
 
 ## Dry run
 
-`--dry-run` shows what a run does. It starts no sub session, runs no real review and merges nothing. Do step 1 with these changes:
+`--dry-run` shows what a run does. With `--run`, it stops before the takeover question of [Resume](#resume), so a dry run never continues a real run. It starts no sub session, runs no real review and merges nothing. Do step 1 with these changes:
 
 - Point 2. Put each failed check in the result and continue.
 - Point 6. Print the message and continue. Each question for the user gets the proposed answer and the source `pending`.
@@ -210,27 +219,33 @@ Done when `dry-run.json` is valid by the schema, has one entry for each requeste
 
 A call for a run with a ledger continues it. A process can die at any line, also this session, an adapter shell or an agent. Resume first finds what each recorded launch did, then decides. It repairs no state of a dead process on its own.
 
-1. **Take the run.** Read `<state_dir>/runs/<id>/run.json`. When `orchestrator.session_id` is another session, or when it or the id of `self` is null, and `orchestrator.updated_at` is less than 30 minutes old, the old chat can still work. Ask the user "Stop the old chat of run <id> first, then answer yes." and take the run only after the yes. A call that nobody attends stops here. Then write the new session id and the time to `orchestrator`, and set `ended_at` to null.
-2. **Flags.** A slice with merge point 8 in `next` has an issued merge. While a slice has one, apply no mode flag. Read its pull request with `gh pr view <number> --json state`. `MERGED` or `CLOSED` resolves it, and point 5 handles the pull request. `OPEN` resolves it only 5 minutes or more after the time that point 8 wrote in `next`. Before that, wait and read again. A failed read is a stop. Then write `--merge`, `--no-merge` and `--hammer` to `merge` and `hammer` before each other action. Without a merge flag, `merge` keeps its value. Each model flag of the call, and `--review-agent`, replaces its value in `models` and sets `confirmed` of that role to false. `--review-agent` writes `models.reviewer.agent`, and the model and the effort of `--review-model` and `--review-effort`, or null. A role with `confirmed: false` runs its `check` and its probe again before its next turn or review. `send` keeps the model and the effort of `start`, so after a change of `models.sub_session`, the next turn of each slice starts a new session.
+1. **Take the run.** A call with `--run` and `--dry-run` stops here, before it reads the ledger, and says that a dry run never continues a run. Read `<state_dir>/runs/<id>/run.json`. When `orchestrator.session_id` is another session, or when it or the id of `self` is null, and `orchestrator.updated_at` is less than 30 minutes old, the old chat can still work. Ask the user "Stop the old chat of run <id> first, then answer yes." and take the run only after the yes. A call that nobody attends stops here. Then write the new session id and the time to `orchestrator`, and set `ended_at` to null.
+2. **Flags.** A slice with `merge issued` in `next` has an issued merge. While a slice has one, write no mode to the ledger. Read its pull request with `gh pr view <number> --json state`. The `<pid file>` is that of merge point 8 of [deploy.md](deploy.md).
+   - `MERGED` or `CLOSED`: point 5 handles the pull request.
+   - `OPEN` and no `<pid file>`: the command never started. Point 10 runs the merge gate again from point 1.
+   - `OPEN`, and `ps -p <pid> -o args=` shows `gh pr merge <number>` for the pid of `<pid file>`: the request can still land. Wait until that process ends, as [Turns](#turns) waits for a command, then read the pull request again.
+   - `OPEN` after that process ended: the merge did not happen. Point 10 runs the merge gate again from point 1.
+
+   Only a read after the end of the process is an outcome. The time since the crash is not an outcome. A failed read is a stop. When each issued merge has an outcome, check `--merge`, `--no-merge` and `--hammer` with the rules of step 1, point 1, and write them to `merge` and `hammer` before each other action. Without a merge flag, `merge` keeps its value. Each model flag of the call, and `--review-agent`, replaces its value in `models` and sets `confirmed` of that role to false. `--review-agent` writes `models.reviewer.agent`, and the model and the effort of `--review-model` and `--review-effort`, or null. A role with `confirmed: false` runs its `check` and its probe again before its next turn or review. `send` keeps the model and the effort of `start`, so after a change of `models.sub_session`, the next turn of each slice starts a new session.
 3. **Launches.** Run `wait.sh <out prefix> <out started> 1 0` on each recorded launch, whatever the owner. These are `probe_launch`, and `out_prefix` of each slice whose `owner` is `sub_session` or whose `next` names that out prefix. A `next` that names no out prefix comes after the result of the last launch was read.
 
    | Result | Meaning | Action |
    |---|---|---|
    | `done` | The launch ended while nobody waited | Read it as [Turns](#turns), point 4, says. A probe continues at its next step |
-   | `timeout` or `stalled` | The agent still runs | Wait for it. A probe launch gets `stop` first |
+   | `timeout` or `stalled` | The agent still runs | Wait for it. A probe launch gets `stop`, and its attempt ends |
    | `not_started` | The launch never ran | Do the action of `next` again with a new out prefix. A `REBASE` goes through the merge gate of [deploy.md](deploy.md) from point 1 first. A probe runs again with a new `<k>` |
    | `dead` | The agent ended without `.exit` | A turn gets one `CONTINUE` message with a new out prefix, then the park reason `no_report`. A review gets a new try of the same round, and `round` does not change. A probe failed |
-   | `stopped` | This session stopped it | A turn gets `CONTINUE` with a new out prefix. A review gets the next `<try>` of the same round |
+   | `stopped` | This session stopped it | A turn gets `CONTINUE` with a new out prefix. A review gets the next `<try>` of the same round. A probe ends its attempt |
 
-4. **Probes.** The end of the out prefix of `probe_launch` names the stage of the attempt. A `done` of `probe-<k>-review` continues the attempt at Probes point 3 in its worktree. The attempt ends after Probes point 5, after a failed probe, or when it runs again with a new `<k>`. Then remove each worktree of `git worktree list --porcelain` whose path starts with `<worktree_dir>/<run id>-probe-` or whose branch starts with `refs/heads/ship-features-probe-<run id>-` with `git worktree remove --force`. After that, remove each branch whose name starts with `ship-features-probe-<run id>-` with `git branch -D`. This also finds an attempt that stopped before it wrote `probe_launch`. Remove nothing while point 3 gives `timeout` or `stalled` for `probe_launch`, or while an attempt continues.
-5. **GitHub.** Read only the pull requests with `merged: false` and without `closed: true`: `gh pr view <number> --json state,headRefOid,mergeCommit`.
-   - **Merged.** A merge of this run ([deploy.md](deploy.md#merge-gate)) continues at merge point 9, and step 6 sends the `NEXT` message after the waits of point 10 passed. For a merge of the user, write `merged` and `merge_sha`. After the last pull request of the plan, the slice gets the status `merged`, also when it was `parked` or `approved`. Before the last one, when `prs` has no later entry, the slice gets the status `building`, `owner: orchestrator` and the `NEXT` message in `next`.
+4. **Probes.** The end of the out prefix of `probe_launch` names the stage of the attempt. A `done` of `probe-<k>-review` continues the attempt at Probes point 3 in its worktree. The attempt ends after Probes point 5, after a failed probe, after a `stop` of its launch, or when it runs again with a new `<k>`. The next probe gets a new `<k>`. When an attempt ends, remove each worktree of `git worktree list --porcelain` whose path starts with `<worktree_dir>/<run id>.probe-` or whose branch starts with `refs/heads/ship-features-probe-<run id>-` with `git worktree remove --force`. After that, remove each branch whose name starts with `ship-features-probe-<run id>-` with `git branch -D`. This also finds an attempt that stopped before it wrote `probe_launch`. Remove nothing while the agent of `probe_launch` still runs, or while an attempt continues.
+5. **GitHub.** Read only the pull requests with `merged: false` and without `closed: true`: `gh pr view <number> --json state,baseRefName,headRefOid,mergeCommit`.
+   - **Merged.** When `baseRefName` is not `base.branch`, adopt nothing, and park the slice with `needs_user` and the base in `reason`. A merge of this run ([deploy.md](deploy.md#merge-gate)) continues at merge point 9, and step 6 sends the `NEXT` message after the waits of point 10 passed. For a merge of the user, write `merged` and `merge_sha`. After the last pull request of the plan, the slice gets the status `merged`, also when it was `parked` or `approved`. Before the last one, when `prs` has no later entry, the slice gets the status `building`, `owner: orchestrator` and the `NEXT` message in `next`.
    - **Closed without a merge.** Write `closed: true` and park the slice with `pr_closed`.
    - **Open, with an `approved_sha` that differs from the head.** Only for a slice that is `approved`, or `parked` with `user_item` or `deploy_behind`. The slice gets review point 1 in `next`, and the status `reviewing` with `owner: orchestrator` under the cap of step 7.
    - **Open, with the head `approved_sha`, and `merge` true.** Only for a slice that is `approved`. The slice gets merge gate point 1 in `next`, and the status `reviewing` with `owner: orchestrator` under the cap of step 7.
 6. With merge on and `deploy.workflow`, run the deploy check of [deploy.md](deploy.md) before the first merge.
 7. When the ledger has a `pause`, set `pause` to null and continue its slice from `next`. The failed runs of the pause were not rounds.
-8. Give each `waiting` slice whose slices are now on the base branch the status `queued`, and write its brief. An argument whose id is the id of a `parked` slice of the ledger names that slice for point 9, and adds no slice. Add each other slice of the arguments with step 1, points 3 to 8, with `merge`, `hammer`, `models` and the answers of the ledger.
+8. Give each `waiting` slice whose slices are now on the base branch by the rule of step 6 the status `queued`, and write its brief. An argument whose id is the id of a `parked` slice of the ledger names that slice for point 9, and adds no slice. Add each other slice of the arguments with step 1, points 3 to 8, with `merge`, `hammer`, `models` and the answers of the ledger.
 9. A `parked` slice starts again only when the user names it or answers its question. [ledger.md](ledger.md) says what each restart does, and step 7 says when it starts.
 10. **Merge.** When `next` names the waits of merge point 10, run those waits, and run no other point of the gate. When `next` names another point of the merge gate, run the gate of [deploy.md](deploy.md) again from point 1. A merge that happened shows as `MERGED` at merge point 2, so the run makes no second merge.
 
@@ -244,7 +259,7 @@ Done when each status of the ledger agrees with GitHub and the base branch, and 
 
 - **Two runs merge in the same seconds.** Both can pass merge point 6 of [deploy.md](deploy.md) before either merges. The second merge then lands on a base that its CI did not test. GitHub runs `ci.workflow` on each push to the base, and the deploy runs only after that CI passes. So a defect of the pair stops at a red CI on the base, and each run sees it in its wait after the merge. The fix is to rebase the later pull request and merge a fix.
 - **Two preflights in the same minute** can both accept one slice. `git worktree add -b` then fails for the second run, which parks the slice with `needs_user` and names the branch.
-- **A dead session.** A command that a dead session started, such as `gh pr merge` or `git push`, can still finish after the crash. Each merge point reads GitHub first, so the next run sees the result.
+- **A dead session.** A command that a dead session started, such as `gh pr merge` or `git push`, can still finish after the crash. The pid file of `merge issued` lets Resume wait for `gh pr merge`, and each merge point reads GitHub first, so the next run sees the result.
 - **Takeover.** The skill cannot stop the old chat of a run. The user stops it before the yes of Resume, point 1. An old chat that still runs after the yes can act on the run. The 30 minute rule only finds a chat that wrote the ledger recently.
 - **The deploy of a merge.** When two push runs of `ci.workflow` on the base end within 2 minutes, the match of a deploy run to a merge is unsure. [deploy.md](deploy.md) says how the report names it.
 - **A process with a reused pid.** `wait.sh` and `stop` know a process by its pid and its start second. A new process with the pid and the start second of a dead process looks alive.
