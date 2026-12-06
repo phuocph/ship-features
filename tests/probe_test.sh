@@ -38,10 +38,11 @@ git -C "$probe" symbolic-ref -q HEAD > /dev/null && fail "the probe worktree has
 remove() { block '^5\. \*\*Remove\.\*\*' '^A failed probe stops' "$1" "$2"; }
 remove "$probe" "$base" && fail "the remove step ran for a detached worktree with another HEAD"
 [ -d "$probe" ] || fail "the remove step removed a detached worktree with another HEAD"
-git -C "$repo" -c core.hooksPath=/dev/null worktree add -q -b keep "$tmp/wt/branch" origin/main
-remove "$tmp/wt/branch" "$(git -C "$repo" rev-parse origin/main)" && fail "the remove step ran for a worktree with a branch"
-[ -d "$tmp/wt/branch" ] || fail "the remove step removed a worktree with a branch"
 head=$(git -C "$probe" rev-parse HEAD)
+git -C "$probe" -c core.hooksPath=/dev/null switch -q -c keep
+remove "$probe" "$head" && fail "the remove step ran for the marked probe on a branch at its HEAD"
+[ -d "$probe" ] || fail "the remove step removed the marked probe on a branch at its HEAD"
+git -C "$probe" -c core.hooksPath=/dev/null switch -q --detach "$head"
 echo ok > "$probe/ship-features-ok-r1-1.txt"
 remove "$probe" "$head" || fail "the remove step failed for the probe: $(cat "$tmp/block.sh")"
 [ ! -d "$probe" ] || fail "the remove step left the probe worktree"
