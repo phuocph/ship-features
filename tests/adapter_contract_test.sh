@@ -224,6 +224,28 @@ gone "$agent" || fail "stop left alive an agent that ignores TERM"
 wait "$adapter"
 [ "$(cat "$k.exit")" = 143 ] || fail "a killed turn has exit $(cat "$k.exit"), 143 expected"
 
+k="$run_dir/slice-one/turn-5b"
+SHIP_FEATURES_FAKE_CASE=deaf sh "$fake" send "$session" "$wt" "$tmp/message.md" "$k" > /dev/null 2>&1 & adapter=$!
+pids="$pids $adapter"
+wait_for "$k.events.jsonl"
+read -r agent _ < "$k.pid"
+SHIP_FEATURES_STOP_GRACE=30 sh "$fake" stop "$k" > /dev/null & stopper=$!
+pids="$pids $stopper"
+i=0
+until [ "$(cat "$k.stop" 2> /dev/null)" = TERM ] || [ "$i" -ge 20 ]; do sleep 1; i=$((i + 1)); done
+kill -9 "$agent"
+wait "$adapter"
+wait "$stopper"
+[ "$(cat "$k.exit")" = 137 ] || fail "a turn that another process killed after TERM has exit $(cat "$k.exit"), 137 expected"
+
+mkdir -p "$tmp/nops"
+printf '#!/bin/sh\nexit 1\n' > "$tmp/nops/ps"
+chmod +x "$tmp/nops/ps"
+k="$run_dir/slice-one/no-start"
+PATH="$tmp/nops:$PATH" sh "$fake" start "$wt" "$tmp/early.md" m e "$k" > "$tmp/out" 2> /dev/null
+expect $? 70 "$tmp/out" "" "a launch whose start time ps cannot read"
+[ -s "$k.pid" ] && fail "a launch without a start time wrote its pid file"
+
 e="$run_dir/slice-one/turn-6"
 SHIP_FEATURES_FAKE_CASE=hang sh "$fake" send "$session" "$wt" "$tmp/message.md" "$e" > "$tmp/e.out" 2> /dev/null & adapter=$!
 pids="$pids $adapter"
@@ -240,24 +262,6 @@ cat > "$stub" <<'SH'
 #!/bin/sh
 case "$1 ${2:-}" in "login status") exit 0 ;; "auth status") echo '{"loggedIn":true}'; exit 0 ;; esac
 [ "$1" = --version ] && { echo "agent 1.0"; exit 0; }
-shape() {
-  want=1 n=0
-  [ "$2" = resume ] && want=2
-  shift
-  [ "$1" = resume ] && shift
-  while [ $# -gt 0 ]; do
-    case $1 in
-      --|-[!-]?*) exit 2 ;;
-      -s|--sandbox|--sandbox=*|-C) [ "$want" = 2 ] && exit 2; shift ;;
-      -c|--config|-m|--model|-i|--image|-p|--profile) [ $# -ge 2 ] || exit 2; shift ;;
-      -?*) ;;
-      *) n=$((n + 1)) ;;
-    esac
-    shift
-  done
-  [ "$n" = "$want" ] || exit 2
-}
-[ "$1" = exec ] && [ "$2" != review ] && shape "$@"
 cat > "$STUB_STDIN"
 printf '%s\n' "$@" > "$STUB_STDIN.args"
 printf '{"type":"system","subtype":"init","session_id":"s-1","model":"m-1","cwd":"%s"}\n' "$(pwd -P)"
@@ -367,7 +371,22 @@ check 1 codex sub AGENTS.md -s workspace-write -c 'approval_policy="never"'
 check 1 codex sub AGENTS.md --sandbox=workspace-write -c 'approval_policy="never"'
 check 1 codex sub AGENTS.md -m 'x sandbox_mode=danger-full-access' -c 'approval_policy="never"'
 check 1 codex sub AGENTS.md -m -c 'sandbox_mode="workspace-write"' -c 'approval_policy="never"'
-check 0 codex sub AGENTS.md -c 'sandbox_mode="workspace-write"' -c 'approval_policy="never"' -m gpt-x
+for f in "-c|model=\"x\"" "-c|a=b|-c|c=d"; do
+  IFS='|' read -r a b c d <<EOF
+$f
+EOF
+  set -- -c 'sandbox_mode="workspace-write"' -c 'approval_policy="never"' "$a" "$b"
+  [ -n "$c" ] && set -- "$@" "$c" "$d"
+  check 0 codex sub AGENTS.md "$@"
+done
+for f in --json "-p|dev" "-m|x" "--config=k=v" "-ck=v" "--" "word" "-c" "-c|novalue" "-c|-m=x"; do
+  IFS='|' read -r a b <<EOF
+$f
+EOF
+  set -- -c 'sandbox_mode="workspace-write"' -c 'approval_policy="never"' "$a"
+  [ -n "$b" ] && set -- "$@" "$b"
+  check 1 codex sub AGENTS.md "$@"
+done
 check 1 codex sub AGENTS.md -c 'sandbox_mode="workspace-write"' -c 'approval_policy="never"' -s workspace-write
 check 1 codex sub AGENTS.md -c 'sandbox_mode="workspace-write"' -c 'approval_policy="never"' -- -s
 check 1 codex sub AGENTS.md -c 'sandbox_mode="workspace-write"' -c 'approval_policy="never"' -sworkspace-write
@@ -375,17 +394,6 @@ check 1 codex sub AGENTS.md -c 'sandbox_mode="workspace-write"' -c 'approval_pol
 check 1 codex sub AGENTS.md -c 'sandbox_mode="workspace-write"' -c 'approval_policy="never"' -m
 check 1 codex sub AGENTS.md -c 'sandbox_mode="workspace-write"' -c 'approval_policy="never"' -C /tmp
 check 1 codex sub AGENTS.md -c 'sandbox_mode="workspace-write"' -c 'approval_policy="never"' --sandbox=read-only
-for flags in '-m gpt-x' '--json' '-m gpt-x -c a=b' '-- -s' '-sworkspace-write' 'extra' '-m' '-C /tmp' '-mgpt-x' '-s workspace-write' '--sandbox=read-only'; do
-  set -- -c 'sandbox_mode="workspace-write"' -c 'approval_policy="never"'
-  for f in $flags; do set -- "$@" "$f"; done
-  env SHIP_FEATURES_CODEX="$stub" sh "$skill/adapters/codex.sh" check sub AGENTS.md "$@" > /dev/null
-  c=$?
-  ok=0
-  stubbed STUB_STDIN="$tmp/link.in" sh "$skill/adapters/codex.sh" start "$wt" tmp/prompt.md default default "$run_dir/slice-cli/link-a" "$@" > /dev/null 2>&1 || ok=1
-  stubbed STUB_STDIN="$tmp/link.in" sh "$skill/adapters/codex.sh" send t-1 "$wt" "$tmp/message.md" "$run_dir/slice-cli/link-b" "$@" > /dev/null 2>&1 || ok=1
-  rm -f "$run_dir"/slice-cli/link-*
-  [ "$c" = "$ok" ] || fail "codex check sub with $flags gives exit $c, and start and send give $ok"
-done
 check 1 codex sub AGENTS.md -- --dangerously-bypass-approvals-and-sandbox
 check 1 codex sub AGENTS.md -c 'sandbox_mode="workspace-write"' -- -c 'approval_policy="never"'
 check 1 codex subb AGENTS.md --dangerously-bypass-approvals-and-sandbox

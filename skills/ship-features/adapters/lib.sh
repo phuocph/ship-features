@@ -89,17 +89,19 @@ sf_run() {
     cd "$_dir" && exec "$@"
   ) < "$_input" > "$_prefix.events.jsonl" 2> "$_prefix.log" &
   _child=$!
-  if ! sf_put "$_prefix.pid" "$_child $(sf_start_of "$_child") $$ $(sf_start_of $$)"; then
+  _ids="$_child $(sf_start_of "$_child") $$ $(sf_start_of $$)"
+  case "$_ids " in *" - "*) sf_note "$_prefix" "adapter: ps cannot read the start of process $_child or $$"; _ids='' ;; esac
+  if [ -z "$_ids" ] || ! sf_put "$_prefix.pid" "$_ids"; then
     kill "$_child" 2> /dev/null
     wait "$_child"
     return 70
   fi
   wait "$_child"
   _status=$?
-  if [ "$_status" -eq 137 ] && [ -e "$_prefix.stop" ]; then
+  if [ "$_status" -eq 137 ] && [ -e "$_prefix.kill" ]; then
     _i=0
-    while [ ! -s "$_prefix.stop" ] && [ "$_i" -lt 10 ]; do sleep 1; _i=$((_i + 1)); done
-    [ "$(cat "$_prefix.stop" 2> /dev/null)" = TERM ] && _status=143
+    while [ ! -s "$_prefix.kill" ] && [ "$_i" -lt 10 ]; do sleep 1; _i=$((_i + 1)); done
+    [ "$(cat "$_prefix.kill" 2> /dev/null)" = KILL ] && _status=143
   fi
   return "$_status"
 }
@@ -178,7 +180,8 @@ sf_stop() {
   [ "$_mark" = TERM ] || [ -n "$_bad" ] || { _say ended; return 0; }
   _i=0
   while sf_alive "$_pid" "$_start" && [ "$_i" -lt "$_grace" ]; do sleep 1; _i=$((_i + 1)); done
-  sf_alive "$_pid" "$_start" && kill -9 "$_pid" 2> /dev/null && sleep 1
+  sf_alive "$_pid" "$_start" && { { printf '' > "$_prefix.kill"; } 2> /dev/null || _bad="cannot write the kill marker"; }
+  [ -e "$_prefix.kill" ] && [ -z "$_bad" ] && { _k=none; kill -9 "$_pid" 2> /dev/null && _k=KILL; { printf '%s\n' "$_k" > "$_prefix.kill"; } 2> /dev/null || _bad="cannot write the kill marker"; sleep 1; }
   sf_alive "$_pid" "$_start" && _bad="The agent still runs after KILL."
   [ -z "$_bad" ] || { _say error "$_bad"; return 70; }
   _say stopped
