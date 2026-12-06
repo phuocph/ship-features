@@ -190,6 +190,7 @@
           "verdict": "incorrect",
           "approved_sha": null,
           "follow_ups": 0,
+          "replies": 0,
           "sent_back": 0,
           "failed_reviews": 0,
           "closed": false,

@@ -15,6 +15,15 @@ You are the orchestrator. You stand in for the user from the end of preflight to
 
 **Config.** `.ship-features.yml` of the repository holds each project value. [config.md](config.md) has each key and its default. Each later step reads the config from `config` of the ledger. The rules of the code are in `rules.file`. This skill names its sections and repeats none of them. Your checkout can be behind the base branch, so read `rules.file`, `backlog.file` and each file of the base with `git show <base.remote>/<base.branch>:<path>` after `git fetch <base.remote> <base.branch>`.
 
+## Real use
+
+Judge each choice by real use: one user, a usual repository, usual GitHub settings and usual CLIs.
+
+- **Choices.** Among options of equal value, choose the simplest and the most realistic one. Among options of different value, choose the one that is cheapest to change later. This holds for your own decisions, gate checks and deferred answers.
+- **Review findings.** A finding whose case does not happen in real use, or happens very rarely, gets a reply and is not sent. **Real use** of [review.md](review.md) says how.
+- **Drift.** When the reviewer or a sub session works on cases far from real use, step in at once. The reviewer gets a reply. The sub session gets a `CHANGES` or `REVIEW` message that names the case and asks for the simpler design.
+- **Same mechanism twice.** When one mechanism gets a blocking finding in 2 rounds in a row, the `REVIEW` message asks for a simpler design of that mechanism, not one more guard.
+
 ## Roles
 
 | Role | Agent | Model | Effort |
@@ -97,7 +106,7 @@ This is how each step runs a turn of a sub session, a review or a probe. Each ve
 6. **Message to the user.** One message in `report.language`, then end the turn. When no question goes to the user, send it as a notice and continue. The message has:
    - As its first line, that the run merges each approved pull request with `merge.method` into `base.branch`, and the name of `deploy.workflow` when the config has one. It also says whether GitHub deletes the branch of a merged pull request (`delete_branch_on_merge`). The plugin deletes no branch, so with false each merged branch stays on GitHub. The start of the run is the request of the user to merge. With `--hammer`, say that a failed deploy does not stop the run.
    - The order, and each `waiting` slice with the slices that it waits for.
-   - Each question, with the proposed answer and the answer that you use when the user defers. A deferred question takes the option that is cheapest to change later.
+   - Each question, with the proposed answer and the answer that you use when the user defers. A deferred question takes the option of [Choices](#real-use).
    - The agent, the model and the effort of each of the three roles.
    - That each review sends the diff to the provider of the reviewer, and that preflight runs one probe review of a diff of one line.
 7. **Probes.** After the answer of the user. [Probes](#probes) has the steps.
@@ -156,7 +165,7 @@ Done when the ledger has `worktree`, `out_prefix`, the status `planning` and `ow
    - `plan_ready` goes to step 4.
    - `pr_open` goes to step 5 after you record the pull request. Read `gh pr view <URL of PR> --json number,url,headRefName`. Park the slice with `needs_user` when the URL is not a pull request of `<repo>`. `<k>` of "k of m" gives the branch `pr_branches[k-1]`. Park the slice with `needs_user` and both names when `headRefName` is another branch. Write that branch to `branch`. When `prs` has no entry with the number, add one with `number`, `url`, `branch`, 0 for each counter, null for each SHA and `verdict`, and false for `closed` and `merged`.
    - `blocked` of a pull request with `base_sha` goes to [Rebase](deploy.md#rebase), point 3, of deploy.md.
-   - Each other `blocked` gets a decision. A conflict with a settled decision, or a new question about the product, takes the option that is cheapest to change later. Write the answer to `answers` with the source `deferred` and send it. A failure of the machine takes its fix from `rules.file`. A blocker that only the user can remove parks the slice with `needs_user`.
+   - Each other `blocked` gets a decision. A conflict with a settled decision, or a new question about the product, takes the option of [Choices](#real-use). Write the answer to `answers` with the source `deferred` and send it. A failure of the machine takes its fix from `rules.file`. A blocker that only the user can remove parks the slice with `needs_user`.
 
 A turn that ends without a new report follows **No report** of [Turns](#turns).
 
@@ -169,7 +178,7 @@ Done when `report_seen` equals the `REPORT` number, and the ledger has the next 
 1. Check the report against each check of the gate. A check passes when its `passes_when` is true.
 2. Reply with `send` and a message of [session-brief.md](session-brief.md). After the message went out, write `owner: sub_session`.
    - **Approve** when each check passes. At the first gate, check each later branch of the plan before the message goes out. Each one follows `branch.rule` and the name rule of step 1, point 8. A name that conflicts, by the rule of point 8, with a local or remote branch, a branch of another open run, another branch of the same plan, or `branch` or `pr_branches` of another slice of this ledger is a failed check, so send changes and name the branch. When each name passes, write `pr_branches` to the ledger. Then answer each new question in the message, write the answers to `answers`, and add the gate to `gates_passed`. After the last gate that applies, set the status `building`.
-   - **Send changes** when a check fails. Name each failed check with the section of `rules.file` or the "Scope" bullet that it breaks. Add 1 to `plan_rounds`.
+   - **Send changes** when a check fails, or when the plan works on a case far from [real use](#real-use). Name each failed check or case with the section of `rules.file` or the "Scope" bullet that it breaks. Add 1 to `plan_rounds`.
    - **Park** with `plan_rounds` when the third round of changes on one gate still fails.
 
 Done when each gate that applies is in `gates_passed`, and the status is `building`.
@@ -207,7 +216,7 @@ The final report is one message in `report.language`. It starts with the run id.
 
 | Slice | Status | Pull request | The user decides |
 |---|---|---|---|
-| The id and the title | The status, with the park reason | The URL, with the round count. A count above `review.target_rounds` gets the words "the review rules need a fix" and the title of each blocking finding after that round | Each item of `merge.user_items` that the pull request has, each deferred answer, each item of `wanted_changes`, the count of follow-ups, or the options for a parked slice |
+| The id and the title | The status, with the park reason | The URL, with the round count. A count above `review.target_rounds` gets the words "the review rules need a fix" and the title of each blocking finding after that round | Each item of `merge.user_items` that the pull request has, each deferred answer, each item of `wanted_changes`, the count of follow-ups, each reply of [review.md](review.md#review-loop) to a finding, or the options for a parked slice |
 
 Below the table, say how to continue: the run merges each approved pull request, and the user answers the open items, then calls the skill again with `--run <run id>`.
 

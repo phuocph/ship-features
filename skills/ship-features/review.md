@@ -17,11 +17,13 @@ Step 5 of [ship-features](SKILL.md). A `pr_open` report starts a round. Each rev
    git fetch <base.remote> <base.branch> || exit 92
    rm -rf "<worktree>/<review.history_dir>" && mkdir -p "<worktree>/<review.history_dir>" || exit 93
    for f in <run directory>/slice-<id>/review-pr<number>-r*.comment.md; do [ ! -e "$f" ] || cp "$f" "<worktree>/<review.history_dir>/" || exit 94; done
+   r="<run directory>/slice-<id>/review-pr<number>-replies.md"
+   [ ! -e "$r" ] || cp "$r" "<worktree>/<review.history_dir>/replies.md" || exit 94
    echo "<head sha>" > <out>.head || exit 95
    SHIP_FEATURES_REVIEW_HISTORY=<review.history_dir> nohup sh <skill>/adapters/<review agent>.sh review <worktree> <base.remote>/<base.branch> <review model> <review effort> <out> <rules.file> "<review.rules_heading>" <review.flags.<review agent> ...> > "<out>.out" 2>&1 &
    ```
 
-   Git must ignore `review.history_dir` in the worktree. The directory belongs to the review. The preparation removes the directory with `rm -rf` on the path itself, never on a glob inside it. Then it copies the comment of each earlier round of this pull request. The first round copies nothing. Write `owner: orchestrator` and point 3 with `<out>` in `next`.
+   Git must ignore `review.history_dir` in the worktree. The directory belongs to the review. The preparation removes the directory with `rm -rf` on the path itself, never on a glob inside it. Then it copies the comment of each earlier round of this pull request, and the replies of **Real use** as `replies.md`. The first round copies nothing. Write `owner: orchestrator` and point 3 with `<out>` in `next`.
    - An exit 91 or 92 means that no review ran. Go to point 1.
    - An exit 93, 94 or 95 means that the history directory could not be made, a copy failed, or `<out>.head` could not be written. Run no review, and write a `pause` with `review_failed` and the exit.
 3. **Find a failed run.** A failed run is not a round. The run failed when one of these is true:
@@ -35,7 +37,9 @@ Step 5 of [ship-features](SKILL.md). A `pr_open` report starts a round. Each rev
    - **Part of the rules.** A `Loaded only` line. A second run gives the same result. Write a `pause` with `review_failed` and the line.
    - **Each other cause.** Add 1 to `failed_reviews` of the pull request and run the review one more time with the next `<try>`. `round` does not change. After a second failed run, write a `pause` with `review_failed`.
 4. **Confirm the reviewer.** Run the model check of [Turns](SKILL.md#turns) with `models.reviewer` on `<out>.session.json`, and on each item of `threads` when it exists. The Codex adapter gives exit 70 when it cannot write `threads`, so a review without `threads` had one thread. A difference writes a `pause` with `reviewer_mismatch` and both values. Post no comment.
-5. **Read the verdict.** The priority of a finding is its `priority`. A finding with a null priority takes the priority of a `[P0]` to `[P3]` tag in its title, and a finding with neither counts as 1. A finding blocks when its priority is in `review.blocking`. The review approves the head when `verdict` is `correct` and no finding blocks.
+5. **Read the verdict.** The priority of a finding is its `priority`. A finding with a null priority takes the priority of a `[P0]` to `[P3]` tag in its title, and a finding with neither counts as 1. A finding blocks when its priority is in `review.blocking` and it has no reply of **Real use**. The review approves the head when no finding blocks, and `verdict` is `correct` or each finding has a reply.
+
+   **Real use.** Before a finding goes to the sub session, check that its case happens in [real use](SKILL.md#real-use). A finding whose case does not happen, or happens very rarely, gets a reply. Add its title and the reason as one line to `<run directory>/slice-<id>/review-pr<number>-replies.md`. Add 1 to `replies` of the pull request. The reply goes to the pull request body at point 8, and not to the sub session. Point 2 copies the file into the history directory, so the next reviewer reads it. The Claude adapter also tells the reviewer to report only cases of real use. Codex takes the rules from `rules.file` and no prompt, so for Codex the replies file carries the rule.
 
    ```bash
    jq -r '.verdict, (.findings[] | "P\(.priority // "?") \(.title)")' <out>.review.json
@@ -50,9 +54,9 @@ Step 5 of [ship-features](SKILL.md). A `pr_open` report starts a round. Each rev
    gh pr comment <number> --body-file <out>.comment.md
    ```
 
-8. **Act on the result.**
+8. **Act on the result.** First put each new reply of this round in the pull request body, under the line "Replies to the review", with `gh pr edit <number> --body-file`.
    - **Approved.** Put each finding that does not block in the risk section of the pull request body, under the line "Follow-ups from the review", with `gh pr edit <number> --body-file`. Write the count to `follow_ups`. Go to step 6.
-   - **Not approved, fewer than `review.max_rounds` rounds after `cap_base`.** Send the `REVIEW` message with each blocking finding, and write `owner: sub_session`. When no finding blocks, send `explanation` and each finding. The sub session fixes, pushes and reports `pr_open`, and the next round starts at point 1.
+   - **Not approved, fewer than `review.max_rounds` rounds after `cap_base`.** Send the `REVIEW` message with each blocking finding, and write `owner: sub_session`. When a mechanism got a blocking finding in the round before too, as its comment file shows, the message asks for a simpler design of that mechanism, not one more guard. When no finding blocks, send `explanation` and each finding. The sub session fixes, pushes and reports `pr_open`, and the next round starts at point 1.
    - **Not approved, at `review.max_rounds` rounds after `cap_base`.** Park the slice with `review_cap`.
 9. **Disputes.** The sub session can dispute a finding in its report. Follow the request or the input of the finding through the code. A true finding goes back with the proof. For a false finding, run the next round on the same head. A finding that the reviewer gives again parks the slice with `disputed_finding`, with both positions in `reason`.
 

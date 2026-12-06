@@ -319,7 +319,7 @@ for agent in claude codex; do
   files_ok "$q3" "$agent review"
   args_ok "$agent-review"
   if [ "$agent" = claude ]; then
-    for want in 'git diff origin/main...HEAD' 'the section "## Review guidelines" of AGENTS.md' 'each file in tmp/review' 'Change no file' 'verdict "correct"' '+probe diff line'; do
+    for want in 'git diff origin/main...HEAD' 'the section "## Review guidelines" of AGENTS.md' 'each file in tmp/review' 'Change no file' 'only cases that happen in real use' 'replies.md in tmp/review' 'verdict "correct"' '+probe diff line'; do
       grep -q -F -- "$want" "$tmp/$agent-review.in" || fail "claude review prompt lacks: $want"
     done
   else [ ! -s "$tmp/$agent-review.in" ] || fail "codex review input"; fi

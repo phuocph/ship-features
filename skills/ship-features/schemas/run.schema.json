@@ -485,6 +485,10 @@
                   "type": "integer",
                   "minimum": 0
                 },
+                "replies": {
+                  "type": "integer",
+                  "minimum": 0
+                },
                 "sent_back": {
                   "type": "integer",
                   "minimum": 0
@@ -518,6 +522,7 @@
                 "verdict",
                 "approved_sha",
                 "follow_ups",
+                "replies",
                 "sent_back",
                 "closed",
                 "merged",

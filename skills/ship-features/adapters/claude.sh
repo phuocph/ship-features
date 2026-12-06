@@ -104,6 +104,7 @@ case $verb in
       printf '2. Apply the section "%s" of %s. Read that section before the diff.\n' "$heading" "$rules"
       printf '3. Read each file in %s when the directory exists. These are the comments of the earlier review rounds.\n' "$history"
       printf '4. Change no file.\n'
+      printf 'Report only cases that happen in real use. replies.md in %s has the replies of the orchestrator to earlier findings.\n' "$history"
       printf 'Give the verdict "correct" when the diff adds no defect, else "incorrect". Each finding has a title that starts with its tag [P0] to [P3], a body that names the input that gives the wrong result, the priority as an integer from 0 to 3, the file path from the repository root, and the first and last line.\n'
       printf '\nThe diff:\n\n%s\n' "$diff"
     )

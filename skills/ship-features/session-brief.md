@@ -13,7 +13,7 @@ An orchestrator session started you with the `ship-features` skill. The user is 
 
 ## Task
 
-Read `{{rules.file}}` before you plan, and follow it in each step. Build the slice of the spec below. {{workflow line}} The slice is done when its last pull request is open and the orchestrator has approved it. Merge nothing.
+Read `{{rules.file}}` before you plan, and follow it in each step. Build the slice of the spec below. {{workflow line}} Build for real use. Add no guard for a case that does not happen in practice, and choose the simpler of two equal designs. The slice is done when its last pull request is open and the orchestrator has approved it. Merge nothing.
 
 **Prohibitions.** By any command, API call or helper, never merge a pull request, never rerun or dispatch a workflow run, never close a pull request, never delete a remote branch, and never push to `{{base.branch}}`. Never start a merge or a deploy by any means, for example a label, a comment, a change of the pull request or a command of the project. This holds also when `{{rules.file}}` or its workflow says so. The checks that GitHub runs for a push to your branch, or for opening or updating your pull request, are allowed. These actions belong to the orchestrator. When the workflow needs one of them, write the need in the report.
 

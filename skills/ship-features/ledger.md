@@ -15,7 +15,8 @@ The ledger of [ship-features](SKILL.md) is `run.json` in the run directory. [run
         ├── spec.md
         ├── brief.md
         ├── turn-<k>.*              the files of turn k of the sub session
-        └── review-pr<n>-r<k>-t<t>.* the files of try t of review round k
+        ├── review-pr<n>-r<k>-t<t>.* the files of try t of review round k
+        └── review-pr<n>-replies.md  the replies to findings outside real use
 ```
 
 [tests/fixtures/run.json](../../tests/fixtures/run.json) is a full ledger. CI checks it against the schema.
@@ -50,7 +51,7 @@ Each slice of `slices` is keyed by its id, a slug of lowercase ASCII with hyphen
 - `wanted_changes` has each change to `protected_paths` that a report asks for. The final report gives them to the user.
 - `gates_passed` has the name of each approved gate. `plan_rounds` counts the rounds of changes on the current gate. Set it to 0 after each approval.
 - `pr_branches` has the branch of each pull request of the approved plan, in order. Its length is the number of pull requests. `branch` is the branch of the current pull request. [Step 3](SKILL.md#3-read-the-report) writes it, and adds the entry of `prs`, when it accepts a `pr_open` report.
-- In `prs`, `round` counts the reviews that gave a verdict, and never goes down. `cap_base` is the `round` at the last restart after `review_cap`, else 0. The cap of `review.max_rounds` counts the rounds after `cap_base`. `try` counts the review runs of the current round, and [review.md](review.md) sets it to 0 with each new round. `reviewed_sha` is the head of the last review. `approved_sha` is the head that the reviewer approved, and null when the last review did not approve its head. `base_sha` is the merge base before a `REBASE` message, and null when no rebase is open. `follow_ups` counts the findings in the pull request body. `sent_back` counts the `HEAD` and `CHECKS` messages. `failed_reviews` counts the failed review runs in a row. `closed` is true after someone closed the pull request without a merge. `merged` is true after the merge, and `merge_sha` is the commit on the base branch.
+- In `prs`, `round` counts the reviews that gave a verdict, and never goes down. `cap_base` is the `round` at the last restart after `review_cap`, else 0. The cap of `review.max_rounds` counts the rounds after `cap_base`. `try` counts the review runs of the current round, and [review.md](review.md) sets it to 0 with each new round. `reviewed_sha` is the head of the last review. `approved_sha` is the head that the reviewer approved, and null when the last review did not approve its head. `base_sha` is the merge base before a `REBASE` message, and null when no rebase is open. `follow_ups` counts the findings in the pull request body. `replies` counts the replies of **Real use** of [review.md](review.md). `sent_back` counts the `HEAD` and `CHECKS` messages. `failed_reviews` counts the failed review runs in a row. `closed` is true after someone closed the pull request without a merge. `merged` is true after the merge, and `merge_sha` is the commit on the base branch.
 
 ## Status values
 
