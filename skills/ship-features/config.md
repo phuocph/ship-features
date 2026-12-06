@@ -24,7 +24,7 @@ A run merges each approved pull request by default. Set `merge.enabled: false` t
 | `spec.commit_to` | null | A file of the repository. With a value, the sub session adds the spec as a section of that file in its first commit |
 | `backlog.file` | null | A file with numbered or named slices. A reference argument names an entry of it |
 | `backlog.built` | null | One sentence that says how to find the slices that are on the base branch |
-| `rules.file` | `AGENTS.md` | The rules of the code |
+| `rules.file` | `AGENTS.md` | The rules of the code, a path from the root of the repository without `..` |
 | `workflow` | null | The name of the section of `rules.file` that a sub session follows from start to pull request |
 | `gates` | one gate `plan` | The gates in order. See below |
 | `branch.rule` | `<type>/<slug>` | The pattern of a branch name, or the name of the section of `rules.file` that has the rule |
@@ -38,7 +38,7 @@ A run merges each approved pull request by default. Set `merge.enabled: false` t
 | `review.max_rounds`, `review.target_rounds` | 10, 3 | The cap and the target of rounds for one pull request |
 | `review.flags.<agent>` | the read-only flags of the adapter | The CLI flags of a review session |
 | `merge.enabled` | true | The run merges each approved pull request. `--merge` and `--no-merge` change it for one run. The first line of the preflight message says whether the run merges |
-| `merge.method`, `merge.delete_branch` | `squash`, true | How the run merges: `squash`, `merge` or `rebase`, and whether it deletes the remote branch |
+| `merge.method` | `squash` | How the run merges: `squash`, `merge` or `rebase`. The plugin deletes no branch. Turn on "Automatically delete head branches" of the repository on GitHub to delete each merged branch |
 | `merge.user_items` | null | The name of the section of `rules.file` that lists what the user decides before a merge |
 | `ci.workflow`, `ci.limit_minutes` | null, 15 | The GitHub Actions workflow that runs on the base branch after a merge, and its time limit |
 | `deploy.workflow`, `deploy.start_limit_minutes`, `deploy.limit_minutes` | null, 5, 35 | The workflow that deploys after `ci.workflow` passes, through `workflow_run`, and its two time limits. It needs `ci.workflow`, and a `concurrency` group with `cancel-in-progress: false`, so that GitHub runs one deploy at a time. Preflight warns when the workflow file has no `concurrency` key |
@@ -96,7 +96,7 @@ The default is one gate `plan` with the check "Scope" of the example.
 
 A headless sub session has nobody to answer a permission prompt, and it runs `git commit`, `git push`, `gh` and the commands of the project. Its flags must allow these. The config has no default, and preflight stops without a value for the main agent. `check sub` of the adapter fails when the flags do not set the permissions of the agent, so the CLI never runs with the permissions of a local user config. The probe of preflight starts one sub session with these flags.
 
-[adapters/README.md](adapters/README.md#permission-flags) has working values for each adapter.
+The permission options come first in `sub_session.flags.<agent>`, before each other option. `check sub` reads only that first part. [adapters/README.md](adapters/README.md#permission-flags) has working values for each adapter.
 
 ## Notify command
 

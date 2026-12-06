@@ -46,7 +46,7 @@ Each slice of `slices` is keyed by its id, a slug of lowercase ASCII with hyphen
 - `owner` is `orchestrator` or `sub_session`, the side that owes the next action. It is null for a slice that is `waiting`, `parked`, `approved` or `merged`.
 - `next` is the one action that the orchestrator does next for the slice, with its step and point. Write it as a full sentence, because a compaction can leave it as the only record.
 - `turn` is the number of the last turn of the sub session. `out_prefix` is the out prefix of the last turn or review, relative to the run directory. `out_started` is the time in epoch seconds of the ledger write that named the out prefix. Write all three, and `next` with the out prefix, before the adapter starts, so each stop point has the files of the turn. `stall_notice` is the out prefix that got the stall notice, or null.
-- `report_seen` is the `REPORT` number of the last report that the orchestrator handled. `no_report_turns` counts the turns in a row that ended without a new report.
+- `report_seen` is the `REPORT` number of the last report that the orchestrator handled. `no_report_turns` counts the turns in a row that ended without a new report. Each new report sets it to 0.
 - `wanted_changes` has each change to `protected_paths` that a report asks for. The final report gives them to the user.
 - `gates_passed` has the name of each approved gate. `plan_rounds` counts the rounds of changes on the current gate. Set it to 0 after each approval.
 - `pr_count` is the number of pull requests in the approved plan. `pr_branches` has the branch of each one in order. `branch` is the branch of the current pull request. [Step 3](SKILL.md#3-read-the-report) writes it, and adds the entry of `prs`, when it accepts a `pr_open` report.
@@ -105,7 +105,7 @@ A parked slice starts again when the user names it in the arguments or answers i
 
 | Reason | Cause | The restart |
 |---|---|---|
-| `needs_user` | The sub session reported `blocked`, and only the user can remove the blocker. Or a pull request got 3 `HEAD` or `CHECKS` messages. Or step 2 could not create the branch, because another run has it. Or `check sub` failed in the worktree. Or the merge gate found a merge queue, auto-merge, another base, or a merge that it could not confirm | Write the answer of the user to `answers` and send it. Set `sent_back` to 0. The status is `parked_from` |
+| `needs_user` | The sub session reported `blocked`, and only the user can remove the blocker. Or a pull request got 3 `HEAD` or `CHECKS` messages. Or step 2 could not create the branch, because another run has it. Or `check sub` failed in the worktree. Or the merge gate found a merge queue, auto-merge, another base, or a merge that it could not confirm | A slice with `session_id` null never started, so run step 2 again from point 2. For each other slice, write the answer of the user to `answers` and send it. Set `sent_back` to 0. The status is `parked_from` |
 | `no_report` | Two turns in a row ended without a new report, or a turn ended `dead` after its `CONTINUE` message | Send `CONTINUE` |
 | `plan_rounds` | The third round of changes on one gate still failed | Set `plan_rounds` to 0 and send the answer of the user with the failed checks |
 | `review_cap` | Round `review.max_rounds` after `cap_base` did not approve the pull request | Set `cap_base` to `round` and `sent_back` to 0, and go to review point 1. `round` and `try` keep their values, so no out prefix is used again |

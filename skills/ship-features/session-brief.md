@@ -2,7 +2,7 @@
 
 The orchestrator of [ship-features](SKILL.md) fills the template and saves it as `slice-<id>/brief.md` in the run directory. The file is the prompt of the `start` verb. The messages at the end of this file are the later messages, each sent with the `send` verb from a file `slice-<id>/message-<turn>.md`, where `<turn>` is the turn counter of that turn.
 
-Replace each `{{placeholder}}`. `{{repo}}` is `<repo>` of [State](SKILL.md#state). Write the brief in English. Keep the text of the spec in its own language. `{{first report number}}` is 1. A replacement session gets the number and the "Setup" of "Replacement session" in [Resume](SKILL.md#resume).
+Replace each `{{placeholder}}`. `{{repo}}` is `<host>/<repo>` of [State](SKILL.md#state), and `{{run id}}` is the run id. Write the brief in English. Keep the text of the spec in its own language. `{{first report number}}` is 1. A replacement session gets the number and the "Setup" of "Replacement session" in [Resume](SKILL.md#resume).
 
 ## Template
 
@@ -13,7 +13,7 @@ An orchestrator session started you with the `ship-features` skill. The user is 
 
 ## Task
 
-Build the slice of the spec below. {{workflow line}} The slice is done when its last pull request is open and the orchestrator has approved it. Merge nothing.
+Read `{{rules.file}}` before you plan, and follow it in each step. Build the slice of the spec below. {{workflow line}} The slice is done when its last pull request is open and the orchestrator has approved it. Merge nothing.
 
 {{the spec: the content of slice-<id>/spec.md without its front matter}}
 
@@ -28,7 +28,7 @@ Your worktree is `{{worktree}}`, on the branch `{{branch}}`, which starts at the
 - Each gate below waits for the user. At each gate, end the turn with the status `plan_ready` and `STAGE: <gate name>`. The reply of the orchestrator is the reply of the user.
 {{one line for each gate of the config that applies: "- `<name>`: <when>. The orchestrator checks: <the name of each check>."}}
 - A command or a skill that asks the user a question gets the answer from the settled decisions and from `{{rules.file}}`. Put each answer in the report.
-- Run each `gh` command with `--repo {{repo}}`.
+- Run each `gh pr` and `gh run` command with `--repo {{repo}}`.
 - Commit no change to these paths: {{protected_paths}}. When the slice needs such a change, put the wanted change in the report.
 {{spec.commit_to line: "- In your first commit, add the spec as a new section of `<spec.commit_to>`.", or nothing}}
 {{sub_session.rules, one line for each rule, or nothing}}
@@ -43,7 +43,7 @@ When a "{{spec.headings.scope}}" bullet, a rule of `{{rules.file}}` or the code 
 
 ## Return contract
 
-Each turn ends with one status. Before the turn ends, write `{{state_dir}}/report.md` in your worktree. Replace the previous content. The orchestrator reads this file and not your final message.
+Each turn ends with one status. Before the turn ends, write `{{state_dir}}/report-{{run id}}-{{id}}.md` in your worktree. Replace the previous content. Right before each write, run `[ ! -L {{state_dir}}/report-{{run id}}-{{id}}.md ]`. When the path is a symbolic link, write nothing and end the turn. The orchestrator reads this file and not your final message.
 
 The report starts with these lines:
 

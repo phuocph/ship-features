@@ -4,7 +4,7 @@ Step 6 of [ship-features](SKILL.md) with merge on. Without `ci.workflow`, a merg
 
 `<base>` is `<base.remote>/<base.branch>`. No run keeps a record of the deploy. Each read asks GitHub.
 
-**GitHub reads.** Each `gh` command runs with `--repo <repo>` of [State](SKILL.md#state), and each `gh api` path starts with `repos/<repo>/`. In the deploy check and in the merge gate, a read that exits non-zero, prints nothing or prints an empty list is a stop and never a pass, unless its point says what that exit means. A deploy state without a deploy run is the same stop. Merge nothing, and write a `pause` with `github_unreadable`, the command and its output. In preflight, the stop ends the preflight with the same text.
+**GitHub reads.** Each `gh` command names the repository as [State](SKILL.md#state) says. In the deploy check and in the merge gate, a read that exits non-zero, prints nothing or prints an empty list is a stop and never a pass, unless its point says what that exit means. A deploy state without a deploy run is the same stop. Merge nothing, and write a `pause` with `github_unreadable`, the command and its output. In preflight, the stop ends the preflight with the same text.
 
 ## Deploy state
 
@@ -28,11 +28,11 @@ A run starts at `startedAt`, and a completed run ends at `updatedAt`. A run can 
 
 Each path to a merge, and each `REBASE` message for a merge, goes through the whole gate from point 1. These paths are an approved review, the `pr_open` report after a rebase, a Resume, a `--merge` flag on an approved pull request, a `deploy_behind` slice whose production is current, and each wait inside the gate. Each pass reads each value again. No value of an earlier pass counts. Between the last read and the action, wait for nothing.
 
-**A merge of this run** is a merge of a pull request whose slice has merge point 8, 9 or 10 in `next`. Point 8 writes `next` before its command, so the ledger names each merge that this run can have started. A pass that starts while `next` names point 8 keeps that `next` until point 2 reads the pull request. Each other merge is a merge of the user.
+**A merge of this run** is a merge of a pull request whose slice has merge point 8 or 9 in `next`. Point 8 writes `next` before its command, so the ledger names each merge that this run can have started. A pass that starts while `next` names point 8 keeps that `next` until point 2 reads the pull request. Each other merge is a merge of the user.
 
 1. **Mode.** Read `merge` of the ledger. A `--no-merge` of a Resume wrote it before this point. False: set the status `approved` as "Merge off" of step 6 says. When `base_sha` is set and the `REBASE` message did not go out, set `base_sha` to null. Merge nothing, and send no `REBASE`.
 2. **Pull request.** `gh pr view <number> --json state,baseRefName,headRefOid,autoMergeRequest,mergeCommit`.
-   - `MERGED`: a merge of this run goes to point 9. A merge of the user gets the handling of Resume, point 5, and deletes no branch.
+   - `MERGED`: a merge of this run goes to point 9. A merge of the user gets the handling of Resume, point 5.
    - `CLOSED`: write `closed: true`, and park the slice with `pr_closed`.
    - `baseRefName` is not `base.branch`: park the slice with `needs_user`, with the base in `reason`.
    - `headRefOid` is not `approved_sha`: start a new round at point 1 of [review.md](review.md).
@@ -40,7 +40,7 @@ Each path to a merge, and each `REBASE` message for a merge, goes through the wh
 3. **Merge queue.** `<owner>` and `<name>` are the two parts of `<repo>`:
 
    ```bash
-   gh api graphql -f query='query($o:String!,$r:String!,$b:String!){repository(owner:$o,name:$r){mergeQueue(branch:$b){id}}}' -f o=<owner> -f r=<name> -f b=<base.branch> \
+   gh api --hostname <host> graphql -f query='query($o:String!,$r:String!,$b:String!){repository(owner:$o,name:$r){mergeQueue(branch:$b){id}}}' -f o=<owner> -f r=<name> -f b=<base.branch> \
      --jq 'if .data.repository == null then "unreadable" elif .data.repository.mergeQueue == null then "none" else "queue" end'
    ```
 
@@ -50,7 +50,7 @@ Each path to a merge, and each `REBASE` message for a merge, goes through the wh
 6. **Base.** Read the tip of the base from GitHub, fetch that commit, and check that it is an ancestor of the head:
 
    ```bash
-   tip=$(gh api "repos/<repo>/git/ref/heads/<base.branch>" --jq .object.sha) && [ -n "$tip" ] || exit 1
+   tip=$(gh api --hostname <host> "repos/<repo>/git/ref/heads/<base.branch>" --jq .object.sha) && [ -n "$tip" ] || exit 1
    git fetch <base.remote> "$tip" || exit 1
    git merge-base --is-ancestor "$tip" <approved_sha>
    ```
@@ -61,13 +61,14 @@ Each path to a merge, and each `REBASE` message for a merge, goes through the wh
    - The output "no checks reported" passes only when the config has no `ci.workflow`. With `ci.workflow`, it is a failed check.
    - A pending check: wait with `gh pr checks <number> --watch` as [Turns](SKILL.md#turns) waits for a command, then start again at point 1.
    - Each other non-zero exit is a failed check. Send the `CHECKS` message and write `owner: sub_session`. The fix gives a new head and a new round.
-8. **Merge.** Write merge point 8 with `approved_sha` in `next`. Then run `gh pr merge <number> --<merge.method> --match-head-commit <approved_sha>`, without `--auto`. `--match-head-commit` takes the SHA of 40 characters, and GitHub merges only when the head is that SHA.
+8. **Merge.** Write merge point 8 with `approved_sha` and the time in epoch seconds in `next`. Then run `gh pr merge <number> --<merge.method> --match-head-commit <approved_sha>`, without `--auto`. `--match-head-commit` takes the SHA of 40 characters, and GitHub merges only when the head is that SHA.
 
 After the merge:
 
-9. **Confirm.** `gh pr view <number> --json state,mergeCommit,autoMergeRequest`. The merge happened only when the state is `MERGED` and `mergeCommit` has a SHA. Write `merged: true` and that `merge_sha`, with `owner: orchestrator` and point 10 in `next`. In each other case, delete nothing. When `autoMergeRequest` is not null, run `gh pr merge <number> --disable-auto`. Then park the slice with `needs_user` and the state.
-10. **Branch.** Only with `merge.delete_branch`, after point 9 confirmed a merge of this run, and when `merge` of the ledger is still true, run `git push --force-with-lease=refs/heads/<branch>:<approved_sha> <base.remote> :refs/heads/<branch>`. The lease deletes the branch only while it names the merged head, so a later commit of the user stays. A rejected push deletes nothing and is not a failure. The worktree keeps its local branch. After the push, or without `merge.delete_branch`, write the wait of point 11 in `next`.
-11. **Waits.** With `ci.workflow`, follow [After each merge](#after-each-merge). Step 6 sends the `NEXT` message only after these waits passed, also for a merge of this run that Resume finds.
+9. **Confirm.** `gh pr view <number> --json state,mergeCommit,autoMergeRequest`. The merge happened only when the state is `MERGED` and `mergeCommit` has a SHA. Write `merged: true` and that `merge_sha`, with `owner: orchestrator` and the wait of point 10 in `next`. In each other case, when `autoMergeRequest` is not null, run `gh pr merge <number> --disable-auto`, and then park the slice with `needs_user` and the state.
+10. **Waits.** With `ci.workflow`, follow [After each merge](#after-each-merge). Step 6 sends the `NEXT` message only after these waits passed, also for a merge of this run that Resume finds.
+
+The plugin deletes no branch. The repository setting "Automatically delete head branches" (`delete_branch_on_merge`) deletes the branch of a pull request that GitHub merged. Preflight reads it and names it in its message.
 
 Each merge with `deploy.workflow` deploys. The start of a run with merge on is the request of the user to merge and deploy each approved pull request.
 
@@ -76,7 +77,7 @@ Each merge with `deploy.workflow` deploys. The start of a run with merge on is t
 Only merge point 6 starts a rebase, so the gate checked the mode before it.
 
 1. In the worktree, `<old base>` is `git merge-base <tip> <approved_sha>`. The pull request has merge commits when `git rev-list --merges <old base>..<approved_sha>` prints a line. Write `base_sha` (`<old base>`), the `next` "send REBASE", and a new turn out prefix to the ledger, as [Turns](SKILL.md#turns), point 1, says. Send the `REBASE` message of [session-brief.md](session-brief.md) with `<approved_sha>`. Use the merge form when the pull request has merge commits, else the rebase form. Then write the `next` "compare the ranges after the pr_open report" and `owner: sub_session`.
-2. A `pr_open` report of a pull request with `base_sha` comes back here, not to a review round. `<new base>` is `git merge-base <base.remote>/<base.branch> <new head>` after a fetch. The shortcut applies only when neither `<base_sha>..<approved_sha>` nor `<new base>..<new head>` has a merge commit, because `git range-diff` leaves out merge commits. With the shortcut, run `git range-diff <base_sha>..<approved_sha> <new base>..<new head>` in the worktree. When each patch is the same (each line of the output has `=`), wait for the checks of the new head as merge point 7 says. When they pass, write the new head to `approved_sha`, set `base_sha` to null, and start the gate at point 1. A failed check is one of the other cases. In each other case, set `base_sha` to null and start a new round at point 1 of [review.md](review.md).
+2. A `pr_open` report of a pull request with `base_sha` comes back here, not to a review round. `<new base>` is `git merge-base <base.remote>/<base.branch> <new head>` after a fetch. The shortcut applies only when neither `<base_sha>..<approved_sha>` nor `<new base>..<new head>` has a merge commit, because `git range-diff` leaves out merge commits. With the shortcut, run `git range-diff <base_sha>..<approved_sha> <new base>..<new head>` in the worktree. When each patch is the same (each line of the output has `=`), read `gh pr checks <number>` on the new head. While a check is pending, wait with `gh pr checks <number> --watch` as [Turns](SKILL.md#turns) waits for a command, then run this point again from its start. When the checks pass, write the new head to `approved_sha`, set `base_sha` to null, and start the gate at point 1. A failed check is one of the other cases. In each other case, set `base_sha` to null and start a new round at point 1 of [review.md](review.md).
 3. A `blocked` report after a `REBASE` message, for example a push that GitHub rejected because the branch has a commit that the worktree has not, sets `base_sha` to null and starts a new round at point 1 of [review.md](review.md).
 
 ## After each merge

@@ -53,6 +53,8 @@ sub_session:
 
 **A run merges by default.** `merge.enabled` is true by default, so a run merges each approved pull request into the base branch. When the config has `deploy.workflow`, each merge also deploys. Set `merge.enabled: false` in the config, or call the skill with `--no-merge`, to leave each pull request open. The first line of the preflight message says whether the run merges.
 
+**The plugin deletes no branch.** Turn on "Automatically delete head branches" in the settings of the repository on GitHub, so GitHub deletes the branch of each merged pull request. Preflight says whether the setting is on.
+
 ## What a run sends to a model provider
 
 Each sub session, review and probe is a call of an agent CLI, so its provider gets the content of that call:
