@@ -71,7 +71,7 @@ Each adapter removes the session variables of a parent agent session (`CLAUDECOD
 
 - `start` runs `codex exec --json -C <worktree> [-m <model>] [-c model_reasoning_effort="<effort>"] [flags] -` with the prompt on stdin. `send` runs `codex exec resume --json [-m] [-c] [flags] <session id> -` from the worktree, because `resume` keeps the directory of the session and refuses a directory outside git.
 - `resume` has no `-s`. Give a sandbox as `-c sandbox_mode="..."`, which `exec` and `exec resume` both take.
-- A sub session that commits needs `-c sandbox_mode="danger-full-access"`. The `workspace-write` sandbox keeps each `.git` path read-only. See [docs/spikes.md](../../../docs/spikes.md).
+- A sub session that commits needs `-c sandbox_mode="danger-full-access"`. The `workspace-write` sandbox keeps each `.git` path read-only. See `docs/spikes.md` of the plugin repository.
 - `review` runs `codex exec review --base <base ref> -c project_doc_max_bytes=<budget> --json`. The budget is `SHIP_FEATURES_CODEX_DOC_BYTES`, default 65536. A Codex review reads its rules from `AGENTS.md` of the worktree and takes no prompt, so `<rules heading>` has no effect, and `check review` fails for another rules file or a file over the budget. The default flags are `-c sandbox_mode="read-only"`.
 - The verdict is in the session record `$CODEX_HOME/sessions/<y>/<m>/<d>/rollout-*-<thread_id>.jsonl`, in the item with `payload.item.type == "ExitedReviewMode"`. `--output-schema` has no effect on a review. The adapter maps `overall_correctness` to `verdict` and `code_location` to `file`, `start_line` and `end_line` without the worktree prefix.
 - `model` and `effort` of `session.json` come from the last `thread_settings_applied` event of the session record.
