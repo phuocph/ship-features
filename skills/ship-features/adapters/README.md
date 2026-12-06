@@ -45,7 +45,7 @@ A verb that runs an agent writes these files. The directory of the out prefix is
 
 The result object has `verb`, `agent`, `exit`, `limit`, `errors` (the line count of `.errors`), `out_prefix`, `session` and `failed`, the list of files that the adapter could not write, one path for each item. `limit` is true when `.log` or `.errors` shows a usage limit, a session limit or a rate limit. `.errors` has the error messages of the agent output too, such as each item of `errors` of a Claude result. The adapter prints the result after it wrote `.exit`. When the write of `.exit` fails, the printed result has the exit 70 and names `.exit` in `failed`.
 
-When `.exit` exists, each other file of the verb exists. [wait.sh](../scripts/wait.sh) reads these files and gives `done`, `stopped`, `dead`, `not_started`, `stalled`, `timeout` or `unknown`. `dead` means that the agent and the adapter shell ended without `.exit`. A zombie process, which ended and was not reaped, counts as ended. `unknown` means that `kill -0` finds a pid of the file alive and `ps` cannot read its state, so `wait.sh` cannot tell whether the agent still runs.
+When `.exit` exists, each other file of the verb exists. [wait.sh](../scripts/wait.sh) reads these files and gives `done`, `stopped`, `dead`, `not_started`, `stalled`, `timeout` or `unknown`. `dead` means that the agent and the adapter shell ended without `.exit`. A zombie process, which ended and was not reaped, counts as ended. `unknown` means that `kill -0` finds a pid of the file alive, and the one `ps` read of its state and its start fails or gives no start. Then `wait.sh` cannot tell whether the agent still runs.
 
 ## Review result
 

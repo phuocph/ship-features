@@ -25,10 +25,10 @@ report() {
 
 live() {
   read -r _agent _agent_start _adapter _adapter_start < "$prefix.pid" 2> /dev/null || return 1
-  sf_alive "$_agent" "$_agent_start" || sf_alive "${_adapter:-}" "${_adapter_start:-}"
+  sf_alive "$_agent" "$_agent_start" && return 0; _a=$?
+  sf_alive "${_adapter:-}" "${_adapter_start:-}" && return 0; [ $? -eq 2 ] || [ "$_a" -eq 2 ] && return 2; return 1
 }
 
-unread() { for _p in "${_agent:-}" "${_adapter:-}"; do [ -n "$_p" ] && kill -0 "$_p" 2> /dev/null && ! TZ=UTC0 LC_ALL=C ps -o stat= -p "$_p" > /dev/null 2>&1 && return 0; done; return 1; }
 status() {
   x=$(cat "$prefix.exit" 2> /dev/null) || return 1
   case $x in ''|*[!0-9]*) return 1 ;; esac
@@ -46,7 +46,7 @@ while :; do
   fi
   now=$(date +%s)
   if [ -s "$prefix.pid" ]; then
-    live || { status && continue; unread && report unknown 3; report dead 2; }
+    live || { _l=$?; status && continue; [ "$_l" -eq 2 ] && report unknown 3; report dead 2; }
   elif [ $((now - started)) -ge "$grace" ]; then
     status && continue
     report not_started 2

@@ -33,13 +33,12 @@ sf_uuid() {
 }
 
 sf_start_of() {
-  _st=$(TZ=UTC0 LC_ALL=C ps -o stat= -o lstart= -p "$1" 2> /dev/null | grep -v '^ *Z' | tr -s ' ' '_' | sed 's/^_//; s/_$//; s/^[^_]*_//')
+  if ! _st=$(TZ=UTC0 LC_ALL=C ps -o stat= -o lstart= -p "$1" 2> /dev/null) || [ "$(printf '%s' "$_st" | wc -w)" -ne 6 ]; then _st=''; kill -0 "$1" 2> /dev/null && _st='?'; printf '%s' "${_st:--}"; return 0; fi
+  _st=$(printf '%s' "$_st" | grep -v '^ *Z' | tr -s ' ' '_' | sed 's/^_//; s/_$//; s/^[^_]*_//')
   printf '%s' "${_st:--}"
 }
 
-sf_alive() {
-  [ -n "${1:-}" ] && [ "${2:--}" != - ] && [ "$(sf_start_of "$1")" = "$2" ]
-}
+sf_alive() { [ -n "${1:-}" ] && [ "${2:--}" != - ] || return 1; _s=$(sf_start_of "$1"); [ "$_s" = "$2" ] && return 0; [ "$_s" = '?' ] && return 2; return 1; }
 
 sf_lost() {
   case "
@@ -86,7 +85,7 @@ sf_run() {
   ) < "$_input" > "$_prefix.events.jsonl" 2> "$_prefix.log" &
   _child=$!
   _ids="$_child $(sf_start_of "$_child") $$ $(sf_start_of $$)"
-  case "$_ids " in *" - "*) sf_note "$_prefix" "adapter: ps cannot read the start of process $_child or $$"; _ids='' ;; esac
+  case "$_ids " in *" - "*|*" ? "*) sf_note "$_prefix" "adapter: ps cannot read the start of process $_child or $$"; _ids='' ;; esac
   if [ -z "$_ids" ] || ! sf_put "$_prefix.pid" "$_ids"; then
     kill "$_child" 2> /dev/null
     wait "$_child"

@@ -137,6 +137,9 @@ p="$tmp/run/t12"
 printf '%s\n' "$live_line" > "$p.pid"
 PATH="$tmp/nops:$PATH" sh "$wait_sh" "$p" "$now" 5 0 > "$tmp/out"
 expect $? 3 "$tmp/out" unknown "a live agent whose start ps cannot read"
+printf '#!/bin/sh\necho S\n' > "$tmp/nops/ps"
+PATH="$tmp/nops:$PATH" sh "$wait_sh" "$p" "$now" 5 0 > "$tmp/out"
+expect $? 3 "$tmp/out" unknown "a live agent whose state ps reads and whose start it cannot read"
 
 start=$(date +%s)
 sh "$wait_sh" "$tmp/run/never" "$start" 2 0 > "$tmp/out"
