@@ -43,7 +43,7 @@ A run merges each approved pull request by default. Set `merge.enabled: false` t
 | `ci.workflow`, `ci.limit_minutes` | null, 15 | The GitHub Actions workflow that runs on the base branch after a merge, and its time limit |
 | `deploy.workflow`, `deploy.start_limit_minutes`, `deploy.limit_minutes` | null, 5, 35 | The workflow that deploys after `ci.workflow` passes, through `workflow_run`, and its two time limits. It needs `ci.workflow`, and a `concurrency` group with `cancel-in-progress: false`, so that GitHub runs one deploy at a time. Preflight warns when the workflow file has no `concurrency` key |
 | `deploy.guard.paths`, `deploy.guard.rules`, `deploy.guard.schema_file` | null | The migration guard of hammer mode. See [deploy.md](deploy.md) |
-| `preflight.commands` | empty | Commands that must pass before a run. Each item has `name`, `run` and `expect`: `exit_0` or `no_output` |
+| `preflight.commands` | empty | Commands that must pass before a run. Each item has `name`, `run` and `expect`: `exit_0`, or `no_output` for exit 0 and no output |
 | `limits.parallel` | 2 | The number of slices in flight in one run. Runs do not share the limit |
 | `limits.stall_minutes` | 20 | A turn whose worktree and out files do not change for this time is a stall. The orchestrator sends one notice for it |
 | `notify.command` | null | A shell command that reads the text of the notice as `"$1"`. Step 7 runs it |

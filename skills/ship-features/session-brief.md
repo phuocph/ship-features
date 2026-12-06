@@ -2,7 +2,7 @@
 
 The orchestrator of [ship-features](SKILL.md) fills the template and saves it as `slice-<id>/brief.md` in the run directory. The file is the prompt of the `start` verb. The messages at the end of this file are the later messages, each sent with the `send` verb from a file `slice-<id>/message-<turn>.md`, where `<turn>` is the turn counter of that turn.
 
-Replace each `{{placeholder}}`. Write the brief in English. Keep the text of the spec in its own language. `{{first report number}}` is 1. A replacement session gets the number and the "Setup" of "Replacement session" in [Resume](SKILL.md#resume).
+Replace each `{{placeholder}}`. `{{repo}}` is `<repo>` of [State](SKILL.md#state). Write the brief in English. Keep the text of the spec in its own language. `{{first report number}}` is 1. A replacement session gets the number and the "Setup" of "Replacement session" in [Resume](SKILL.md#resume).
 
 ## Template
 
@@ -28,6 +28,7 @@ Your worktree is `{{worktree}}`, on the branch `{{branch}}`, which starts at the
 - Each gate below waits for the user. At each gate, end the turn with the status `plan_ready` and `STAGE: <gate name>`. The reply of the orchestrator is the reply of the user.
 {{one line for each gate of the config that applies: "- `<name>`: <when>. The orchestrator checks: <the name of each check>."}}
 - A command or a skill that asks the user a question gets the answer from the settled decisions and from `{{rules.file}}`. Put each answer in the report.
+- Run each `gh` command with `--repo {{repo}}`.
 - Commit no change to these paths: {{protected_paths}}. When the slice needs such a change, put the wanted change in the report.
 {{spec.commit_to line: "- In your first commit, add the spec as a new section of `<spec.commit_to>`.", or nothing}}
 {{sub_session.rules, one line for each rule, or nothing}}
@@ -127,12 +128,12 @@ Fix the cause, push, and report `pr_open` with the new `HEAD`.
 
 **Rebase**
 
-The rebase form is for a pull request without merge commits after its merge base. `{{approved_sha}}` is the head that the orchestrator saw on GitHub. The lease names it, so the push fails when someone else pushed to the branch, also when a fetch moved the remote-tracking ref.
+The rebase form is for a pull request without merge commits after its merge base. `{{approved_sha}}` is the head that the orchestrator saw on GitHub. The lease names it, so the push fails when someone else pushed to the branch, also when a fetch moved the remote-tracking ref. Both forms first check the local head, because a lease that names the approved head still lets a push drop that head when the worktree is on an older commit.
 
 ```markdown
 REBASE: the base branch moved. Pull request {{number}} must start from the new tip.
 
-Run `git fetch {{base.remote}} {{base.branch}}` and `git rebase {{base.remote}}/{{base.branch}}`. Resolve each conflict and run the tests. Push with `git push --force-with-lease=refs/heads/{{branch}}:{{approved_sha}} {{base.remote}} HEAD:refs/heads/{{branch}}`. When GitHub rejects the push, push nothing else, and report `blocked` with the output. Else report `pr_open` with the new `HEAD`. When a conflict changes what a commit does, say so in the report.
+First check that `git branch --show-current` prints `{{branch}}` and `git rev-parse HEAD` prints `{{approved_sha}}`. When one differs, change nothing and report `blocked` with both outputs. Then run `git fetch {{base.remote}} {{base.branch}}` and `git rebase {{base.remote}}/{{base.branch}}`. Resolve each conflict and run the tests. Push with `git push --force-with-lease=refs/heads/{{branch}}:{{approved_sha}} {{base.remote}} HEAD:refs/heads/{{branch}}`. When GitHub rejects the push, push nothing else, and report `blocked` with the output. Else report `pr_open` with the new `HEAD`. When a conflict changes what a commit does, say so in the report.
 ```
 
 The merge form is for a pull request with merge commits. A rebase drops the changes that a merge commit makes itself, so this form merges the base and rewrites no commit:
@@ -140,7 +141,7 @@ The merge form is for a pull request with merge commits. A rebase drops the chan
 ```markdown
 REBASE: the base branch moved. Pull request {{number}} must contain the new tip.
 
-Run `git fetch {{base.remote}} {{base.branch}}` and `git merge {{base.remote}}/{{base.branch}}`. Resolve each conflict, run the tests, and push without force. When GitHub rejects the push, report `blocked` with the output. Else report `pr_open` with the new `HEAD`. When a conflict changes what a commit does, say so in the report.
+First check that `git branch --show-current` prints `{{branch}}` and `git rev-parse HEAD` prints `{{approved_sha}}`. When one differs, change nothing and report `blocked` with both outputs. Then run `git fetch {{base.remote}} {{base.branch}}` and `git merge {{base.remote}}/{{base.branch}}`. Resolve each conflict, run the tests, and push without force. When GitHub rejects the push, report `blocked` with the output. Else report `pr_open` with the new `HEAD`. When a conflict changes what a commit does, say so in the report.
 ```
 
 **Next pull request**

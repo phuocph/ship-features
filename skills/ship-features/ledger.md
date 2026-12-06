@@ -27,8 +27,8 @@ Runs share no local state. Runs of one clone share the base branch on GitHub, th
 ## Fields
 
 - `ended_at` is null while the run works. The orchestrator writes the time with the final report, after the end of each turn ([End of a run](SKILL.md#7-continue-or-stop)). Resume sets it to null again.
-- `orchestrator` has `agent`, `session_id` and `updated_at`. `session_id` is the session id that `self` of the main adapter printed. `updated_at` is the time of the last ledger write. A session with another id that reads the ledger leaves it alone, unless the call has `--run <id>`.
-- `probe` counts the probe attempts of the run. [Probes](SKILL.md#probes) adds 1 before each attempt. `probe_launch` is null, or `{"out_prefix", "out_started"}` of the probe launch that runs now. The two launches of a probe run one after the other, so one record is enough.
+- `orchestrator` has `agent`, `session_id` and `updated_at`. `session_id` is the session id that `self` of the main adapter printed. `updated_at` is the time of the last ledger write. A session with another id that reads the ledger leaves it alone, unless the call has `--run <id>`. A null id matches no session.
+- `probe` counts the probe attempts of the run. [Probes](SKILL.md#probes) adds 1 before each attempt. `probe_launch` is null, or `{"out_prefix", "out_started"}` of the probe launch that runs now. The two launches of a probe run one after the other, so one record is enough. The end of its out prefix, `-review` or `-sub`, names the stage of the attempt.
 - `failures` has one record for each failed deploy of a merge of this run, only with `--hammer`. [deploy.md](deploy.md#with---hammer) writes it.
 - `agent` is the main agent. It names the adapter of the orchestrator and of each sub session.
 - `pause` is null, or the reason why the whole run waits: `{"reason": "reviewer_quota", "slice": "order-export", "pr": 12, "since": "<time>", "detail": "<the reset time, or the two values that differ, or null>"}`.
@@ -97,7 +97,7 @@ A `pause` stops the whole run. The user owes the fix, and the slice of the pause
 | `reviewer_mismatch` | A review ran with another model or another effort than `models.reviewer` | Review point 1 |
 | `session_model_mismatch` | A turn ran with another model or another effort than `models.sub_session` | The probe of the sub session again, then the turn |
 | `deploy_failed` | Merge point 5 of [deploy.md](deploy.md) found that the newest deploy run of the base failed, and the run has no `--hammer` | Merge gate point 1. The user fixes the deploy or calls the run again with `--hammer` |
-| `github_unreadable` | Merge point 6 of [deploy.md](deploy.md) could not read the tip of the base from GitHub or fetch it | Merge gate point 1 |
+| `github_unreadable` | A GitHub read of the deploy check or the merge gate of [deploy.md](deploy.md) failed or gave nothing, or merge point 6 could not fetch the tip of the base | Merge gate point 1 |
 
 ## Park reasons
 
