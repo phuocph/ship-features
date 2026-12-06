@@ -85,7 +85,7 @@ This replaces point 1 of step 3. A report with `STATUS: waiting` ends the first 
 
 A pending turn of a Desktop slice has an out prefix `slice-<id>/turn-<turn>`. A review of a Desktop slice is a launch of the review adapter, and follows the text of [SKILL.md](../SKILL.md).
 
-**End of a run.** For each pending turn, run **Wait** with the limit 1 and the stall minutes 0. For `done`, do **Read** up to point 2 of step 3. That point writes `report_seen` and the action of point 3 to `next`. Run no gate and send no message, so a Resume does that action. `stopped` changes nothing. For each other result, call the read step. A `working` or `needs_input` session gets the stop step. Keep `out_prefix` and `next` of each pending turn that did not give `done`.
+**End of a run.** Call the stop step on each pending turn, and read no report. `report_seen`, `out_prefix` and `next` keep their values, so a Resume reads each unread report through step 3, and a `pr_open` report adds its pull request to `prs` there. The final report names each slice whose turn was pending, and says that a Resume handles it.
 
 **Resume.** For each pending turn, run **Wait** with the limit 1 and the stall minutes 0. `done` and `stopped` follow **Wait**. For `timeout`, call the read step, and handle its state as `stalled` of **Wait** says. A Resume that the user typed is a user turn, so it ends with the start step. A change of `models.sub_session` calls the end step on each session without its `GO` message, writes `session_id` and `worktree` null, and the start step starts a new session for each of these slices.
 
