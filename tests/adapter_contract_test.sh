@@ -225,7 +225,7 @@ wait "$adapter"
 [ "$(cat "$k.exit")" = 143 ] || fail "a killed turn has exit $(cat "$k.exit"), 143 expected"
 
 k="$run_dir/slice-one/turn-5b"
-SHIP_FEATURES_FAKE_CASE=deaf sh "$fake" send "$session" "$wt" "$tmp/message.md" "$k" > /dev/null 2>&1 & adapter=$!
+SHIP_FEATURES_FAKE_CASE=deaf SHIP_FEATURES_FAKE_TERM_LOG="$tmp/term.log" sh "$fake" send "$session" "$wt" "$tmp/message.md" "$k" > /dev/null 2>&1 & adapter=$!
 pids="$pids $adapter"
 wait_for "$k.events.jsonl"
 read -r agent _ < "$k.pid"
@@ -234,6 +234,10 @@ pids="$pids $stopper"
 i=0
 until [ "$(cat "$k.stop" 2> /dev/null)" = TERM ] || [ "$i" -ge 20 ]; do sleep 1; i=$((i + 1)); done
 [ "$(cat "$k.stop" 2> /dev/null)" = TERM ] || fail "stop wrote no TERM marker for an agent that ignores TERM"
+i=0
+until [ -s "$tmp/term.log" ] || [ "$i" -ge 10 ]; do sleep 1; i=$((i + 1)); done
+[ -s "$tmp/term.log" ] || fail "the agent got no TERM from stop"
+kill -0 "$agent" 2> /dev/null || fail "the agent that ignores TERM ended before the outside KILL"
 kill -9 "$agent"
 wait "$adapter"
 wait "$stopper"

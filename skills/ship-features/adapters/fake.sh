@@ -41,7 +41,7 @@ verb=${1:-}
 [ $# -eq 0 ] || shift
 case $verb in
   agent)
-    [ "$case_name" = deaf ] && trap '' TERM
+    [ "$case_name" = deaf ] && trap 'echo TERM >> "${SHIP_FEATURES_FAKE_TERM_LOG:-/dev/null}"' TERM
     input=$(cat)
     jq -nc --arg c "$case_name" --arg i "$input" --arg d "$(pwd -P)" --argjson n "$(env | grep -c -E '^(CLAUDECODE|CLAUDE_CODE_SESSION_ID|CODEX_THREAD_ID)=')" \
       '{type: "fake", case: $c, input: $i, cwd: $d, parent_session_vars: $n}'

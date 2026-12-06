@@ -22,13 +22,19 @@ launch() {
 
 real_jq=$(command -v jq)
 mkdir -p "$tmp/bin"
-printf '#!/bin/sh\n[ -s "%s" ] || echo "jq ran before the pid file" >> "%s"\nexec "%s" "$@"\n' "$run/action-a.pid" "$tmp/order" "$real_jq" > "$tmp/bin/jq"
+cat > "$tmp/bin/jq" << 'EOF'
+#!/bin/sh
+p=$(cut -d ' ' -f 1 "$STUB_PIDFILE" 2> /dev/null) q=$PPID
+while [ "${q:-1}" -gt 1 ] && [ "$q" != "$p" ]; do q=$(ps -o ppid= -p "$q" | tr -d ' '); done
+[ -n "$p" ] && [ "$p" != "$STUB_STALE" ] && [ "$q" = "$p" ] || echo "at the mode read, the pid file names '$p' and not the launcher" >> "$STUB_LOG"
+exec "$STUB_JQ" "$@"
+EOF
 chmod +x "$tmp/bin/jq"
 printf '{"merge": false, "hammer": false}\n' > "$run/run.json"
-rm -f "$run/action-a.pid"
-PATH="$tmp/bin:$PATH" sh "$action" "$run" a merge true > "$tmp/out"
-expect $? 3 "$tmp/out" "" "a launch with a stub jq"
-[ ! -e "$tmp/order" ] || fail "the launcher read the mode before it wrote its pid file"
+printf '%s %s\n' "$$" "$(start_of $$)" > "$run/action-a.pid"
+STUB_PIDFILE="$run/action-a.pid" STUB_STALE=$$ STUB_LOG="$tmp/order" STUB_JQ=$real_jq PATH="$tmp/bin:$PATH" sh "$action" "$run" a merge true > "$tmp/out"
+expect $? 3 "$tmp/out" "" "a launch with a stub jq and a stale pid file"
+[ ! -e "$tmp/order" ] || fail "$(cat "$tmp/order")"
 
 launch 0 merge '{"merge": true, "hammer": false}'
 [ -s "$tmp/ran" ] || fail "merge on ran no command"
