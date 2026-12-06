@@ -41,8 +41,13 @@ remove "$probe" "$base" && fail "the remove step ran for a detached worktree wit
 git -C "$repo" -c core.hooksPath=/dev/null worktree add -q -b keep "$tmp/wt/branch" origin/main
 remove "$tmp/wt/branch" "$(git -C "$repo" rev-parse origin/main)" && fail "the remove step ran for a worktree with a branch"
 [ -d "$tmp/wt/branch" ] || fail "the remove step removed a worktree with a branch"
-remove "$probe" "$(git -C "$probe" rev-parse HEAD)" || fail "the remove step failed for the probe: $(cat "$tmp/block.sh")"
+head=$(git -C "$probe" rev-parse HEAD)
+echo ok > "$probe/ship-features-ok-r1-1.txt"
+remove "$probe" "$head" || fail "the remove step failed for the probe: $(cat "$tmp/block.sh")"
 [ ! -d "$probe" ] || fail "the remove step left the probe worktree"
+git -C "$repo" -c core.hooksPath=/dev/null worktree add -q --detach "$probe" "$head"
+remove "$probe" "$head" && fail "the remove step ran for a new detached worktree at the probe path and SHA"
+[ -d "$probe" ] || fail "the remove step removed a new detached worktree at the probe path and SHA"
 for hook in post-checkout post-commit; do
   [ ! -e "$tmp/$hook.ran" ] || fail "the probe ran the $hook hook of the repository"
 done

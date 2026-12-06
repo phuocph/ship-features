@@ -105,7 +105,7 @@ This is how each step runs a turn of a sub session, a review or a probe. Each ve
    - The agent, the model and the effort of each of the three roles.
    - That each review sends the diff to the provider of the reviewer, and that preflight runs one probe review of a diff of one line.
 7. **Probes.** After the answer of the user. [Probes](#probes) has the steps.
-8. **Ledger and briefs.** Write the ledger with `version`, `run_id`, `agent`, `orchestrator`, `config`, `models`, `hammer`, `probe`, `probe_path`, `probe_head`, `action`, `failures` and the answers. A new ledger gets `action: 0`. A Resume that adds slices keeps `action` and each other counter of the ledger. Give each slice a branch by `branch.rule`. Two names conflict when they are equal, or when one starts with the other and a `/`, as `feature/orders` and `feature/orders/cleanup`. Git cannot hold both. Choose a name that conflicts with no local branch, no branch of the remote, no branch of the ledger of another open run, and no branch that this ledger already gave to another slice. Check each name before you write the briefs. Write one brief for each `queued` slice. The settled decisions of a brief are the answers of points 5 and 6 for that slice, each with its source. After the ledger write, print one line in `report.language` with the run id and the command that resumes the run, in the call form of your agent, for example "Run <run id>. Resume with `/ship-features:ship-features --run <run id>`." Send the same line as the run start notice of step 7.
+8. **Ledger and briefs.** Write the ledger with `version`, `run_id`, `agent`, `orchestrator`, `config`, `models`, `hammer`, `probe`, `probe_path`, `probe_head`, `action`, `failures` and the answers. A new ledger gets `action: 0`. A Resume that adds slices keeps `action` and each other counter of the ledger. Give each slice a branch by `branch.rule`. Two names conflict when they are equal, or when one starts with the other and a `/`, as `feature/orders` and `feature/orders/cleanup`. Git cannot hold both. Choose a name that conflicts with no local branch, no branch of the remote, no branch of the ledger of another open run, and no branch that this ledger already gave to another slice. Check each name before you write the briefs. Write one brief for each `queued` slice. The settled decisions of a brief are the answers of points 5 and 6 for that slice, each with its source. After the ledger write, print one line in `report.language` with the run id and the command that resumes the run, in the call form of your agent. The command has `--config <file>` when this call has it, because Resume reads `state_dir` of that config, for example "Run <run id>. Resume with `/ship-features:ship-features --run <run id>`." Send the same line as the run start notice of step 7.
 
 Done when `run.json` is valid by [run.schema.json](schemas/run.schema.json), each requested slice has an entry, each open question has an answer and a source, both probes passed, and each `queued` slice has a brief without an empty placeholder.
 
@@ -120,10 +120,11 @@ Done when `run.json` is valid by [run.schema.json](schemas/run.schema.json), eac
      git -C "<main checkout>" -c core.hooksPath=/dev/null worktree add --detach "<probe>" "$base_sha" && echo "$base_sha"
    ```
 
-   When it passes, write `<probe>` to `probe_path` and `<base sha>` to `probe_head` in one ledger write. Then commit the probe line on the detached `HEAD`. When a line fails, the probe fails, and no later command of the probe runs:
+   When it passes, write `<probe>` to `probe_path` and `<base sha>` to `probe_head` in one ledger write. Then write the marker `<run id>.probe-<k>` to the file `ship-features-probe` in the Git directory of the worktree, and commit the probe line on the detached `HEAD`. A new worktree at the same path gets a new Git directory without the marker. When a line fails, the probe fails, and no later command of the probe runs:
 
    ```bash
-   cd "<probe>" && echo "ship-features probe <k>" > ship-features-probe-<run id>.txt && git add ship-features-probe-<run id>.txt &&
+   echo "<run id>.probe-<k>" > "$(git -C "<probe>" rev-parse --absolute-git-dir)/ship-features-probe" &&
+     cd "<probe>" && echo "ship-features probe <k>" > ship-features-probe-<run id>.txt && git add ship-features-probe-<run id>.txt &&
      git -c core.hooksPath=/dev/null -c user.name=ship-features -c user.email=ship-features@localhost commit -q --no-verify -m "Add the ship-features probe line"
    ```
 
@@ -134,10 +135,11 @@ Done when `run.json` is valid by [run.schema.json](schemas/run.schema.json), eac
 
    **Probe check.** `session.json` has a model. A requested model matches the reported model when both are equal, or when the requested model is one of the parts of the reported id between hyphens, as `haiku` is a part of `claude-haiku-4-5-20251001`. A requested effort that is set equals the reported effort, when the reported effort is not null.
 4. Write the reported `agent`, `model` and `effort` of each probe to `models.reviewer` and `models.sub_session`, with `confirmed: true`. Each later turn and review requests the reported model, not the alias.
-5. **Remove.** Each probe whose add passed ends here, also after a failed check or a failed probe. The same process removes the worktree only when `git worktree list --porcelain` lists `probe_path` as `detached` with `HEAD` equal to `probe_head`:
+5. **Remove.** Each probe whose add passed ends here, also after a failed check or a failed probe. The same process removes the worktree only when `git worktree list --porcelain` lists `probe_path` as `detached` with `HEAD` equal to `probe_head`, and the marker of point 1 in its Git directory has the line `<run id>.probe-<k>`:
 
    ```bash
    git -C "<main checkout>" worktree list --porcelain | awk -v p="worktree <probe_path>" -v h="HEAD <probe_head>" '$0 == p { w = 1; next } w && $0 == "" { exit } w && ($0 == h || $0 == "detached") { m++ } END { exit (m != 2) }' &&
+     [ "$(cat "$(git -C "<probe_path>" rev-parse --absolute-git-dir)/ship-features-probe")" = "<run id>.probe-<k>" ] &&
      git -C "<main checkout>" worktree remove --force "<probe_path>"
    ```
 
@@ -207,7 +209,7 @@ Stop and write the final report when one of these is true:
 - With `--hammer`, `ci.workflow` failed two times after a merge.
 - The ledger has a `pause`. [ledger.md](ledger.md) has the pause reasons and the `next` that each one leaves.
 
-**Notices.** Send one notice for each of these events: the run start of step 1, point 8, the final report, a stall, a failed run of `ci.workflow` or `deploy.workflow`, a `pause`, and a slice parked with `needs_user`. An event that also ends the run gets one notice. Each notice after the run start, and the final report, starts with the run id. Write the text to `<run directory>/notice.txt`. When `notify.command` of the ledger is not null, run `sh -c "$(jq -r .config.notify.command <run directory>/run.json)" ship-features "$(cat <run directory>/notice.txt)"`. The command reads the text as `$1`, so the text is data and never shell source. When your agent has a tool that sends a notice to the user, send the text with it too.
+**Notices.** Send one notice for each of these events: the run start of step 1, point 8, the final report, a stall, a failed run of `ci.workflow` or `deploy.workflow`, a `pause`, and a slice parked with `needs_user`. An event that also ends the run gets one notice. Each notice after the run start, and the final report, starts with the run id. Write the text to `<run directory>/notice.txt`. When `notify.command` of the ledger is not null, run `sh -c "$(jq -r .config.notify.command "<run directory>/run.json")" ship-features "$(cat "<run directory>/notice.txt")"`. The command reads the text as `$1`, so the text is data and never shell source. When your agent has a tool that sends a notice to the user, send the text with it too.
 
 **End of a run.** Before you write `ended_at`, run `wait.sh` with the limit 1 on each launch of the ledger. For each `timeout` or `stalled`, run `stop <out prefix>` of the adapter. An `unknown` gets the action of its row in [Resume](#resume), point 3. Keep `out_prefix` and `next` until `wait.sh` reports `done`, `dead`, `stopped` or `not_started` for that launch, so a Resume still finds it. While the run ends, read a `done` as [Turns](#turns), point 4, says, and write its result and its next action to the ledger. Send no message, approve no gate, and start no turn, review or probe. For `dead`, write the action of [Resume](#resume), point 3, in `next`, and do not run it. For `stopped`, write `owner: orchestrator` and the action that continues the launch in `next`. For a turn, that is `CONTINUE` with a new out prefix. For a review, that is the next `<try>` of the same round. A launch that never started gives `not_started` after the grace of `wait.sh`, and keeps its `next`. Then write `ended_at` with the final report. A Resume continues from the ledger.
 
@@ -229,7 +231,7 @@ Done when each requested slice has a row, each pull request of the ledger has it
 - Point 6. Print the message and continue. Each question for the user gets the proposed answer and the source `pending`.
 - The deploy check of point 2. A deploy run or a run of `ci.workflow` that is not completed goes into the result as pending. The dry run does not wait for it, and continues.
 - Point 7. First run `check review` and `check sub` of the real adapters in the probe worktree, as Probes points 2 and 3 say, and put each result in the result. `check` starts no agent. Then the probes use `fake.sh` in place of both adapters. A failed check or probe goes into the result, and the dry run continues.
-- Point 8. Write the ledger to `dry-run.json` in the run directory, with `dry_run: true` and `ended_at` set. Write no brief.
+- Point 8. Write the ledger to `dry-run.json` in the run directory, with `dry_run: true` and `ended_at` set. Write no brief. Print no Resume line, and send no run start notice.
 
 Then print these parts and stop: the result of each check of point 2, the hammer mode, the agent, model and effort of each role, the slices on the base branch, the "Needs" of each requested slice, the order, the `queued` slices, the message of point 6, the result of each probe, and the content of `dry-run.json`.
 
