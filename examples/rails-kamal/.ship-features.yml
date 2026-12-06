@@ -1,3 +1,104 @@
 base:
   remote: origin
   branch: main
+
+spec:
+  headings:
+    scope: Phạm vi
+    out_of_scope: Ngoài phạm vi
+    needs: Cần trước
+    open_questions: Câu hỏi mở
+    proposal: Đề xuất
+    evidence: Hasaki
+  commit_to: docs/all-features.md
+
+backlog:
+  file: docs/core-features.md
+  built: "The first paragraph of `docs/core-features.md` names the slices that are built. Confirm each one in `config/routes.rb` and `app/models` of `origin/main`."
+
+rules:
+  file: AGENTS.md
+
+workflow: Feature workflow
+
+gates:
+  - name: plan
+    when: Each slice.
+    checks:
+      - name: "Scope"
+        passes_when: "Each \"Phạm vi\" bullet is one line of the checklist, and each line has a model, a route, a screen or a spec in the plan. The plan has no work that the slice gives to another slice or to a separate scope"
+      - name: "Research"
+        passes_when: "The report of \"Report before you write code\" names the step, and its versions, dates and star counts come from a search in this turn of the sub session"
+      - name: "Decisions"
+        passes_when: "The plan follows each item of \"Fixed decisions\" and each settled decision of the brief. Each new question has a proposed answer"
+      - name: "Data"
+        passes_when: "Each validation has its constraint from the table of \"Database constraints\". Each new table has a UUID v7 key. An amount of money is an integer of VND"
+      - name: "Screens"
+        passes_when: "Each screen has a kind from the table of \"Screens\". Each customer screen stays behind `admin_gate`. Each list follows \"Performance\""
+      - name: "Specs"
+        passes_when: "Each flow that handles money has a request spec, as \"Tests and done criteria\" requires"
+      - name: "Pull requests"
+        passes_when: "Each pull request is one deploy that the previous release survives. See the expand and contract rule in \"Git workflow\""
+  - name: brief
+    when: The slice has a new customer screen.
+    checks:
+      - name: Brief
+        passes_when: "A design brief passes when it covers each state of the screen that the slice names, at 1440 px and at 390 px wide, takes its colors, type and components from `DESIGN.md`, fits the users and the principles of `PRODUCT.md`, and adds nothing that \"Phạm vi\" leaves out. A brief that needs a change to `DESIGN.md` parks the feature with `needs_user`."
+
+branch:
+  rule: Branch names
+
+sub_session:
+  setup: |
+    Copy `.env` from the main checkout with `cp "$(git worktree list --porcelain | head -1 | cut -d' ' -f2-)/.env" .env`. Then run `docker compose up --detach --wait`, then `bin/rails db:drop`, then `bin/setup --skip-server`. The three commands drop the development and test databases, load `db/schema.rb` of your branch into them and run the seed. `bin/setup --reset` does not do this, because it migrates the old databases first and writes their tables to `db/schema.rb`. After the reset, `git status --porcelain db/` prints nothing. The reset removes each row of these databases, also rows that the user made by hand. The seed needs `ADMIN_EMAIL` and `ADMIN_PASSWORD`, and `dotenv-rails` loads both from `.env`. When the reset fails, for example because another process uses a database, report `blocked`.
+
+    Your worktree has its own databases and bin/dev port. Before the first db:drop, run bin/rails runner 'puts ActiveRecord::Base.connection_db_config.database' and check that the name has the suffix of your worktree. Without the suffix, run no database command and report blocked. Use the port that bin/dev prints.
+  rules: |
+    The `shape` command of the `impeccable` skill asks questions. Answer each question from the settled decisions, `PRODUCT.md` and `DESIGN.md`, and put each answer in the report. Nobody opens the decision page.
+    The browser preview writes `.claude/launch.json`. Keep this file out of each commit. A change in `.claude/` is an item that "Review guidelines" keeps for the user. When the feature needs a change to `AGENTS.md`, `CLAUDE.md` or `.claude/`, put the wanted change in the report and not in a commit.
+  flags:
+    claude: ["--permission-mode", "bypassPermissions"]
+    codex: ["-c", "sandbox_mode=\"danger-full-access\"", "-c", "approval_policy=\"never\""]
+
+review:
+  rules_heading: "## Review guidelines"
+  history_dir: tmp/review
+
+merge:
+  enabled: true
+  method: squash
+  delete_branch: true
+  user_items: Review guidelines
+
+ci:
+  workflow: CI
+  limit_minutes: 15
+
+deploy:
+  workflow: Deploy
+  start_limit_minutes: 5
+  limit_minutes: 35
+  guard:
+    paths:
+      - db/migrate/
+      - db/cache_migrate/
+      - db/queue_migrate/
+    rules:
+      - "It drops or renames a column or a table."
+      - "It adds `null: false`, a check, a foreign key, a unique index or an exclusion constraint to a table that `git show <deployed_sha>:db/schema.rb` has."
+    schema_file: db/schema.rb
+
+preflight:
+  commands:
+    - name: .env has ADMIN_EMAIL, and ADMIN_PASSWORD with 12 or more characters
+      run: "awk -F= '/^ADMIN_EMAIL=./ { e = 1 } /^ADMIN_PASSWORD=/ { v = substr($0, index($0, \"=\") + 1); gsub(/^[\"\\047]|[\"\\047]$/, \"\", v); if (length(v) >= 12) p = 1 } END { exit !(e && p) }' .env"
+      expect: exit_0
+
+limits:
+  slots: 2
+
+notify:
+  command: "osascript -e 'display notification \"{text}\" with title \"ship-features\"'"
+
+report:
+  language: vi
