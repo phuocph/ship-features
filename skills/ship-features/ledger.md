@@ -29,7 +29,7 @@ Runs share no local state. Runs of one clone share the base branch on GitHub, th
 - `ended_at` is null while the run works. The orchestrator writes the time with the final report, after the end of each turn ([End of a run](SKILL.md#7-continue-or-stop)). Resume sets it to null again.
 - `orchestrator` has `agent`, `session_id` and `updated_at`. `session_id` is the session id that `self` of the main adapter printed. `updated_at` is the time of the last ledger write. A session with another id that reads the ledger leaves it alone, unless the call has `--run <id>`. A null id matches no session.
 - `probe` counts the probe attempts of the run. `probe_path` is null, or the path of the probe worktree that exists now. [Probes](SKILL.md#probes) writes and removes it, and so does [Resume](SKILL.md#resume), point 4. `probe_launch` is null, or `{"out_prefix", "out_started"}` of the probe launch that runs now. The two launches of a probe run one after the other, so one record is enough. The end of its out prefix, `-review` or `-sub`, names the stage of the attempt.
-- `failures` has one record for each failed deploy of a merge of this run, only with `--hammer`. [deploy.md](deploy.md#with---hammer) writes it.
+- `failures` has one record for each failed deploy of a merge of this run, only with hammer on. [After the merge](deploy.md#after-the-merge) writes it.
 - `agent` is the main agent. It names the adapter of the orchestrator and of each sub session.
 - `pause` is null, or the reason why the whole run waits: `{"reason": "reviewer_quota", "slice": "order-export", "pr": 12, "since": "<time>", "detail": "<the reset time, or the two values that differ, or null>"}`.
 - `hammer` is true only with `--hammer`. A Resume writes it again from its own flags. The ledger has no merge mode, because each run merges.
@@ -64,7 +64,7 @@ Each slice of `slices` is keyed by its id, a slug of lowercase ASCII with hyphen
 | `merged` | Each pull request of the plan is on the base branch |
 | `parked` | The run stopped work on the slice. `reason` starts with a park reason |
 
-A slice is in flight while it has the status `planning`, `building` or `reviewing`. Step 2 starts a `queued` slice only while fewer than `limits.parallel` slices of the ledger are in flight. The count is of this ledger only.
+A slice is in flight while it has the status `planning`, `building` or `reviewing`. The [parallel cap](SKILL.md#2-start-a-slice) counts these slices.
 
 ## Pause reasons
 
@@ -77,12 +77,12 @@ A `pause` stops the whole run. The user owes the fix, and the slice of the pause
 | `review_failed` | Two review runs in a row failed for another cause, the preparation of point 2 gave the exit 93, 94 or 95, or the reviewer loaded only a part of `rules.file` | Review point 1 |
 | `reviewer_mismatch` | A review ran with another model or another effort than `models.reviewer` | Review point 1 |
 | `session_model_mismatch` | A turn ran with another model or another effort than `models.sub_session` | The probe of the sub session again, then the turn |
-| `deploy_failed` | The **Deploy** point of the [merge gate](deploy.md#merge-gate) found that the newest deploy run of the base failed, and the run has no `--hammer` | The merge gate. The user fixes the deploy or calls the run again with `--hammer` |
+| `deploy_failed` | The **Deploy** point of the [merge gate](deploy.md#merge-gate) found that the newest deploy run of the base failed, and hammer is off | The merge gate. The user fixes the deploy or calls the run again with `--hammer` |
 | `github_unreadable` | A GitHub read of the deploy check or the merge gate of [deploy.md](deploy.md) failed or gave nothing, or its **Base** point could not fetch the tip of the base | The merge gate |
 
 ## Park reasons
 
-A parked slice starts again when the user names it in the arguments or answers its question. The last column says what the restart does. A restart to the status `planning`, `building` or `reviewing` waits for a free place under `limits.parallel` ([step 7](SKILL.md#7-continue-or-stop)).
+A parked slice starts again when the user names it in the arguments or answers its question. The last column says what the restart does. A restart to the status `planning`, `building` or `reviewing` waits for the [parallel cap](SKILL.md#2-start-a-slice).
 
 | Reason | Cause | The restart |
 |---|---|---|
@@ -90,7 +90,7 @@ A parked slice starts again when the user names it in the arguments or answers i
 | `no_report` | `no_report_turns` reached 2, by **No report** of [Turns](SKILL.md#turns) | Set `no_report_turns` to 0 and send `CONTINUE` |
 | `plan_rounds` | The third round of changes on one gate still failed | Set `plan_rounds` to 0 and send the answer of the user with the failed checks |
 | `review_cap` | Round `review.max_rounds` after `cap_base` did not approve the pull request | Set `cap_base` to `round` and `sent_back` to 0, and go to review point 1. `round` and `try` keep their values, so no out prefix is used again |
-| `deploy_behind` | The run has `--hammer`, production is not current, and the pull request has a file that the guard of [deploy.md](deploy.md) holds back | No name is necessary. The slice runs the merge gate when production is current |
+| `deploy_behind` | Hammer is on, production is not current, and the pull request has a file that the guard of [deploy.md](deploy.md) holds back | No name is necessary. The slice runs the merge gate when production is current |
 | `user_item` | The reviewer approved the head, and the pull request has an item of `merge.user_items` | The user merges the pull request. Resume, point 5, runs [After the merge](deploy.md#after-the-merge) |
 | `disputed_finding` | The reviewer gave a finding again after the orchestrator found it false | Send the decision of the user to the sub session. The next `pr_open` report starts a round |
 | `pr_closed` | Someone closed the pull request without a merge | Set the status `building` and send `CONTINUE`. The sub session opens a new pull request from its branch |

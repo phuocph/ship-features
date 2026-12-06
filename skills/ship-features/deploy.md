@@ -55,7 +55,7 @@ Each approved pull request runs the merge gate, always from its start. It runs a
 
    Exit 0 with `none` passes. `queue` parks the slice with `needs_user`, because a queue merges after this gate, so the run never puts a pull request into a queue. Each other result is a failed read.
 3. **User items.** The pull request has none of the items of the section `merge.user_items` of `rules.file` on the base branch. Check each item against `gh pr diff <number>` and the explanation of the last review. A "Scope" bullet that the approved plan gives to a later pull request is not a missing bullet. When an item applies, park the slice with `user_item`, name the item in `reason`, and leave the pull request open.
-4. **Deploy.** With `ci.workflow`, read the CI push runs of the [deploy state](#deploy-state), and wait for each one that is not completed. Only with `deploy.workflow`, also read the deploy runs, and wait for each run that is not completed. When the newest deploy run failed and the run has no `--hammer`, merge nothing, and write a `pause` with `deploy_failed`. With `--hammer` and production not current, apply [Guard for migrations](#guard-for-migrations).
+4. **Deploy.** With `ci.workflow`, read the CI push runs of the [deploy state](#deploy-state), and wait for each one that is not completed. Only with `deploy.workflow`, also read the deploy runs, and wait for each run that is not completed. When the newest deploy run failed and hammer is off, merge nothing, and write a `pause` with `deploy_failed`. With hammer on and production not current, apply [Guard for migrations](#guard-for-migrations).
 5. **Base.** Read the tip of the base from GitHub, fetch that commit, and check that it is an ancestor of the head:
 
    ```bash
@@ -111,11 +111,11 @@ gh run view <workflow run id> --json status,conclusion,headSha,url
 
 Without `deploy.workflow`, only the first row applies, and a passed `ci.workflow` run ends the wait.
 
-**Hammer off.** Read `hammer` of the ledger before each step of these waits. A Resume without `--hammer` wrote false before this point. When it is false, the waits only read GitHub. They run no `gh run rerun`, no `gh workflow run`, and no other command that can start `ci.workflow` or `deploy.workflow`. A failed run then stops the whole run, as without `--hammer`.
+**Hammer mode.** Read `hammer` of the ledger before each step of these waits, because a Resume can change it.
 
-**Without `--hammer`.** The next merge of the run starts only after the deploy passes. A failed run of `ci.workflow` or `deploy.workflow`, or a run that passes its limit, stops the whole run. Go to step 7 and put the failed run first in the report. The user decides the revert or the rollback.
+**Hammer off.** The waits only read GitHub. They run no `gh run rerun`, no `gh workflow run`, and no other command that can start `ci.workflow` or `deploy.workflow`. The next merge of the run starts only after the deploy passes. A failed run of `ci.workflow` or `deploy.workflow`, or a run that passes its limit, stops the whole run. Go to step 7 and put the failed run first in the report. The user decides the revert or the rollback.
 
-**With `--hammer`.**
+**Hammer on.**
 
 1. **`ci.workflow` fails.** Read `attempt` with `gh run view <workflow run id> --repo <host>/<repo> --json attempt`. Write `rerun <workflow run id> from attempt <attempt>` in `next`. Then run `gh run rerun <workflow run id> --repo <host>/<repo> --failed` one time. Then wait again, because a test can be flaky. Only an attempt above the recorded one is the result of the rerun, so the wait loop reads `status,attempt`, and a status of an older attempt does not end the wait. A second failure, or a run that passes its limit, stops the whole run, because each later branch starts from a broken base.
 2. **The deploy passes.** Write its run id to `cleared_by` of each record of `failures` that has none. The pass ships each earlier merge.
@@ -131,7 +131,7 @@ Each slice that needs the parked slice stays `waiting`. Each other slice continu
 
 ## Final report
 
-With `--hammer`, the final report has a deploy section right after the run id:
+With hammer on, the final report has a deploy section right after the run id:
 
 - The production commit and the tip of `<base>`, after a fetch.
 - Each merged pull request of the run whose `merge_sha` is not an ancestor of the production commit. `git merge-base --is-ancestor <merge_sha> <production commit>` gives the answer.

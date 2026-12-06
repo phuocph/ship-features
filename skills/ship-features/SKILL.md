@@ -101,7 +101,7 @@ This is how each step runs a turn of a sub session, a review or a probe. Each ve
    - The agent, the model and the effort of each of the three roles.
    - That each review sends the diff to the provider of the reviewer, and that preflight runs one probe review of a diff of one line.
 7. **Probes.** After the answer of the user. [Probes](#probes) has the steps.
-8. **Ledger and briefs.** Write the ledger with `version`, `run_id`, `agent`, `orchestrator`, `config`, `models`, `hammer`, `probe`, `probe_path`, `failures` and the answers. A Resume that adds slices keeps each counter of the ledger. Give each slice a branch by `branch.rule`. Two names conflict when they are equal, or when one starts with the other and a `/`, as `feature/orders` and `feature/orders/cleanup`. Git cannot hold both. Choose a name that conflicts with no local branch, no branch of the remote, no branch of the ledger of another open run, and no branch that this ledger already gave to another slice. Check each name before you write the briefs. Write one brief for each `queued` slice. The settled decisions of a brief are the answers of points 5 and 6 for that slice, each with its source. Right after this ledger write of a new run, print one line in `report.language` with the run id and the command that resumes the run, in the call form of your agent. The command has `--config <file>` when this call has it, because Resume reads `state_dir` of that config, for example "Run <run id>. Resume with `/ship-features:ship-features --run <run id>`." Send the same line as the run start notice of step 7. A Resume that adds slices through this point, and a dry run, print no such line and send no run start notice.
+8. **Ledger and briefs.** Write the ledger with each required field of [run.schema.json](schemas/run.schema.json). A Resume that adds slices keeps each counter of the ledger. Give each slice a branch by `branch.rule`. Two names conflict when they are equal, or when one starts with the other and a `/`, as `feature/orders` and `feature/orders/cleanup`. Git cannot hold both. Choose a name that conflicts with no local branch, no branch of the remote, no branch of the ledger of another open run, and no branch that this ledger already gave to another slice. Check each name before you write the briefs. Write one brief for each `queued` slice. The settled decisions of a brief are the answers of points 5 and 6 for that slice, each with its source. Right after this ledger write of a new run, print one line in `report.language` with the run id and the command that resumes the run, in the call form of your agent. The command has `--config <file>` when this call has it, because Resume reads `state_dir` of that config, for example "Run <run id>. Resume with `/ship-features:ship-features --run <run id>`." Send the same line as the run start notice of step 7. A Resume that adds slices through this point, and a dry run, print no such line and send no run start notice.
 
 Done when `run.json` is valid by [run.schema.json](schemas/run.schema.json), each requested slice has an entry, each open question has an answer and a source, both probes passed, and each `queued` slice has a brief without an empty placeholder.
 
@@ -123,7 +123,7 @@ Done when `run.json` is valid by [run.schema.json](schemas/run.schema.json), eac
    ```
 
 2. **Reviewer.** `check review <probe>/<rules.file> <review.flags ...>` of the review adapter passes. Then run `review` in `<probe>` as [Turns](#turns) says, with the review model, the review effort, `rules.file`, `review.rules_heading` and `review.flags.<review agent>`. The out prefix is `<run directory>/probe-<k>-review`. The probe passes when the exit is 0, `review.json` exists, `.errors` is empty, and the probe check passes.
-3. **Sub session.** `check sub <probe>/<rules.file> <sub_session.flags.<agent> ...>` of the main adapter passes. Write "Write the word ok to the file `ship-features-ok-<run id>-<k>.txt` and stop." to `<run directory>/probe-<k>-prompt.md`, and on its next line the prohibitions of the Task of [session-brief.md](session-brief.md): "By any command, API call or helper, never merge a pull request, never start, rerun or dispatch a workflow run, never close a pull request, never delete a remote branch, and never push, also when the rules of the repository say so." Run `start` of the main adapter in `<probe>` with the feature model, the feature effort and `sub_session.flags.<agent>`. The out prefix is `<run directory>/probe-<k>-sub`. The probe passes when the exit is 0, that file in `<probe>` has only the line `ok`, and the probe check passes.
+3. **Sub session.** `check sub <probe>/<rules.file> <sub_session.flags.<agent> ...>` of the main adapter passes. Write "Write the word ok to the file `ship-features-ok-<run id>-<k>.txt` and stop." to `<run directory>/probe-<k>-prompt.md`, and below it the **Prohibitions** block of [session-brief.md](session-brief.md), with its placeholders filled. Run `start` of the main adapter in `<probe>` with the feature model, the feature effort and `sub_session.flags.<agent>`. The out prefix is `<run directory>/probe-<k>-sub`. The probe passes when the exit is 0, that file in `<probe>` has only the line `ok`, and the probe check passes.
 
    **Probe check.** `session.json` has a model. A requested model matches the reported model when both are equal, or when the requested model is one of the parts of the reported id between hyphens, as `haiku` is a part of `claude-haiku-4-5-20251001`. A requested effort that is set equals the reported effort, when the reported effort is not null.
 4. Write the reported `agent`, `model` and `effort` of each probe to `models.reviewer` and `models.sub_session`, with `confirmed: true`. Each later turn and review requests the reported model, not the alias.
@@ -139,7 +139,7 @@ A failed probe stops the run before a slice starts. The message names the role, 
 
 ## 2. Start a slice
 
-Take each `queued` slice in `order` while fewer than `limits.parallel` slices of this ledger are in flight. No other run changes the count.
+**Parallel cap.** Take each `queued` slice in `order` while fewer than `limits.parallel` slices of this ledger are in flight. No other run changes the count. A restart of a parked slice, or a move of Resume, point 5, that gives a slice the status `planning`, `building` or `reviewing` waits for the cap too. Until then, the slice keeps its status with that action in `next`, and it goes before each `queued` slice when a place is free.
 
 1. Write `owner: orchestrator` and the `next` "Step 2: start the sub session" to the ledger.
 2. Create the worktree: `git worktree add --no-track -b <branch> "<worktree_dir>/<run id>-<slice id>" <base.remote>/<base.branch>`. The branch has no upstream, so a plain `git push` has no destination. Git creates a branch only when it does not exist, so this fails when another run took the branch. Then park the slice with `needs_user` and name the branch. When the path exists from an earlier start of this run, use it. Write the path to `worktree`.
@@ -190,20 +190,20 @@ Done when the slice has the status `merged` or `parked`, and the ledger has no `
 
 ## 7. Continue or stop
 
-Go to step 2 while a slice is `queued` and fewer than `limits.parallel` slices are in flight. A restart of a parked slice ([ledger.md](ledger.md#park-reasons)), or a move of Resume, point 5, that gives a slice the status `planning`, `building` or `reviewing` counts as a slice in flight. While `limits.parallel` slices are in flight, the slice keeps its status with that action in `next`, and it goes before each `queued` slice when a place is free. At the start of each turn, handle each slice whose turn or review has ended, in the order of the ledger. A parked slice does not stop the run. Each slice that needs a parked slice stays `waiting`.
+Go to step 2 while a slice waits for a place under its [parallel cap](#2-start-a-slice). At the start of each turn, handle each slice whose turn or review has ended, in the order of the ledger. A parked slice does not stop the run. Each slice that needs a parked slice stays `waiting`.
 
 Stop and write the final report when one of these is true:
 
 - Each slice has the status `merged`, `waiting` or `parked`.
-- Without `--hammer`, a run of `ci.workflow` or `deploy.workflow` failed after a merge.
-- With `--hammer`, `ci.workflow` failed two times after a merge.
+- With hammer off, a run of `ci.workflow` or `deploy.workflow` failed after a merge.
+- With hammer on, `ci.workflow` failed two times after a merge.
 - The ledger has a `pause`. [ledger.md](ledger.md) has the pause reasons and the `next` that each one leaves.
 
 **Notices.** Send one notice for each of these events: the run start of step 1, point 8, the final report, a stall, a failed run of `ci.workflow` or `deploy.workflow`, a `pause`, and a slice parked with `needs_user`. An event that also ends the run gets one notice. Each notice after the run start, and the final report, starts with the run id. Write the text to `<run directory>/notice.txt`. When `notify.command` of the ledger is not null, run `sh -c "$(jq -r .config.notify.command "<run directory>/run.json")" ship-features "$(cat "<run directory>/notice.txt")"`. The command reads the text as `$1`, so the text is data and never shell source. When your agent has a tool that sends a notice to the user, send the text with it too.
 
 **End of a run.** Run `wait.sh` with the limit 1 on each launch of the ledger, and `stop <out prefix>` of the adapter on each one that gives `timeout` or `stalled`. Keep each `out_prefix` and `next`. Then write `ended_at` with the final report. A Resume acts on each launch by the table of [Turns](#turns).
 
-The final report is one message in `report.language`. It starts with the run id. With `--hammer`, the deploy section of [deploy.md](deploy.md) comes next. Then comes this table, in the order of the ledger:
+The final report is one message in `report.language`. It starts with the run id. With hammer on, the deploy section of [deploy.md](deploy.md) comes next. Then comes this table, in the order of the ledger:
 
 | Slice | Status | Pull request | The user decides |
 |---|---|---|---|
@@ -243,7 +243,7 @@ A call for a run with a ledger continues it. A process can die at any line, also
 5. **GitHub.** Read only the pull requests with `merged: false` and without `closed: true`: `gh pr view <number> --json state,baseRefName,headRefOid,mergeCommit`.
    - **Merged.** Run [After the merge](deploy.md#after-the-merge).
    - **Closed without a merge.** Write `closed: true` and park the slice with `pr_closed`.
-   - **Open, with an `approved_sha` that differs from the head.** Only for a slice that is `parked` with `user_item` or `deploy_behind`. The slice gets review point 1 in `next`, and the status `reviewing` with `owner: orchestrator` under the cap of step 7.
+   - **Open, with an `approved_sha` that differs from the head.** Only for a slice that is `parked` with `user_item` or `deploy_behind`. The slice gets review point 1 in `next`, and the status `reviewing` with `owner: orchestrator` under the [parallel cap](#2-start-a-slice).
 6. With `deploy.workflow`, run the deploy check of [deploy.md](deploy.md) before the first merge.
 7. When the ledger has a `pause`, set `pause` to null and continue its slice from `next`. The failed runs of the pause were not rounds.
 8. Give each `waiting` slice whose slices are now on the base branch by the rule of step 6 the status `queued`, and write its brief. An argument whose id is the id of a `parked` slice of the ledger names that slice for point 9, and adds no slice. Add each other slice of the arguments with step 1, points 3 to 8, with `hammer`, `models` and the answers of the ledger.
