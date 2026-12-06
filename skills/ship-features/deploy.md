@@ -25,7 +25,7 @@ With `ci.workflow`, read the CI push runs with the first command. Only with `dep
 
 ```bash
 gh run list --workflow "<ci.workflow>" --branch <base.branch> --event push --limit 100 --json databaseId,headSha,status,conclusion,startedAt,updatedAt,url
-gh run list --workflow "<deploy.workflow>" --limit 100 --json databaseId,status,conclusion,attempt,startedAt,updatedAt,url
+gh run list --workflow "<deploy.workflow>" --limit 100 --json databaseId,headBranch,status,conclusion,attempt,startedAt,updatedAt,url
 ```
 
 The deploy read has no `--branch`, because GitHub records a `workflow_run` deploy on the default branch, also when the CI run that started it ran on another base branch. A run starts at `startedAt`, and a completed run ends at `updatedAt`. A run can wait in a concurrency queue after GitHub creates it, so no rule uses `createdAt`.
@@ -33,8 +33,12 @@ The deploy read has no `--branch`, because GitHub records a `workflow_run` deplo
 - **Order.** Read the push runs of `ci.workflow` first, then the deploy runs. A CI run that is not completed at the first read makes the gate wait. The seconds between the end of a CI run and the deploy run that GitHub creates for it are a limit of [SKILL.md](SKILL.md#limits).
 - **One read.** The second command reads all states of the deploy runs in one call, so a run that changes its status between two reads is never lost. An empty list from the second command that exits 0 means that no deploy run exists. Then no deploy is active, and no deploy failed. A command that exits non-zero is a failed read.
 - **An active deploy** is a run of the deploy list whose `status` is not `completed`, on any branch.
-- **Deploy runs** are the runs of the deploy list with the status `completed` and without the conclusion `skipped`, whatever their trigger. A skipped run deployed nothing, so it hides no failed deploy.
-- **The newest deploy run** is the deploy run with the latest `updatedAt`. A rerun keeps the id of its run and gets a new `attempt` and new times, so a rerun of an older run of the list counts by its last attempt.
+- **Deploy runs** are the runs of the deploy list with the status `completed`, the `headBranch` `base.branch`, and no conclusion `skipped`, whatever their trigger. A skipped run deployed nothing, so it hides no failed deploy. A run of another branch, for example a manual run on a feature branch, is never a deploy run, so it hides no failed deploy of the base.
+- **The newest deploy run** is the deploy run with the latest `updatedAt`. A rerun keeps the id of its run and gets a new `attempt` and new times, so a rerun of an older run of the list counts by its last attempt. Get it from the output of the second command with this filter. Null means that the base has no deploy run:
+
+  ```bash
+  jq --arg base "<base.branch>" '[.[] | select(.status == "completed" and .headBranch == $base and .conclusion != "skipped")] | max_by(.updatedAt)' <deploy list>
+  ```
 - **Production is current** when the newest deploy run passed, and no push run of `ci.workflow` on the base ended after that deploy run started.
 - **The production commit** is the `headSha` of the last push run of `ci.workflow` that ended before the newest passed deploy run started. When no deploy run passed, there is no production commit.
 - **A run that is not completed.** While an active deploy exists, or a push run of `ci.workflow` on the base has a `status` other than `completed`, wait for it with the limits of [After each merge](#after-each-merge), then read again. This holds for `queued`, `pending`, `waiting`, `requested`, `in_progress` and each status that this file does not name. GitHub shows a run that a `concurrency` group holds as `pending`. A user merge can start these runs.
