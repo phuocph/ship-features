@@ -143,6 +143,24 @@ printf '#!/bin/sh\necho S\n' > "$tmp/nops/ps"
 PATH="$tmp/nops:$PATH" sh "$wait_sh" "$p" "$now" 5 0 > "$tmp/out"
 expect $? 3 "$tmp/out" unknown "a live agent whose state ps reads and whose start it cannot read"
 
+p="$tmp/run/t13" r="$tmp/my wt/report-r1-s1.md"
+printf 'REPORT: 3\nSTATUS: pr_open\n' > "$r"
+sh "$wait_sh" --report "$r" 2 "$p" "$old" 5 0 "$tmp/my wt" > "$tmp/out"
+expect $? 0 "$tmp/out" "done" "a report number above report_seen"
+sh "$wait_sh" --report "$r" 3 "$p" "$old" 1 0 "$tmp/my wt" > "$tmp/out"
+expect $? 1 "$tmp/out" timeout "a seen report and no pid file after the start grace"
+find "$tmp/my wt" -exec touch -t 202001010000 {} +
+sh "$wait_sh" --report "$r" 3 "$p" "$old" 5 1 "$tmp/my wt" > "$tmp/out"
+expect $? 2 "$tmp/out" stalled "a seen report and no change in the worktree"
+sh "$wait_sh" --report "$r" 3 "$p" "$old" 10 0 "$tmp/my wt" > "$tmp/out" & waiter=$!
+sleep 2
+printf 'REPORT: 4\n' > "$r"
+wait "$waiter"
+expect $? 0 "$tmp/out" "done" "a new report while wait.sh runs"
+rm "$r"
+sh "$wait_sh" --report "$r" 0 "$p" "$old" 1 0 "$tmp/my wt" > "$tmp/out"
+expect $? 1 "$tmp/out" timeout "no report file yet"
+
 start=$(date +%s)
 sh "$wait_sh" "$tmp/run/never" "$start" 2 0 > "$tmp/out"
 status=$?
@@ -160,4 +178,6 @@ usage_error "$p" "$now" 1
 usage_error "$p" "$now" 1 0 "$tmp/no-such-dir"
 usage_error "$p" "$now" 1 0 "$tmp/my wt" extra
 usage_error "$p" "$now" 08 0
+usage_error --report "$r"
+usage_error --report "$r" x "$p" "$now" 1 0
 exit 0

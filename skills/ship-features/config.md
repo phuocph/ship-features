@@ -10,6 +10,8 @@ sub_session:
     <agent>: ["<flag>", "<value>"]
 ```
 
+With `sub_session.runner: desktop`, the config needs no key.
+
 A run merges each approved pull request.
 
 ## Keys
@@ -30,7 +32,8 @@ A run merges each approved pull request.
 | `branch.rule` | `<type>/<slug>` | The pattern of a branch name, or the name of the section of `rules.file` that has the rule |
 | `sub_session.setup` | null | The commands that a sub session runs in a new worktree, as text |
 | `sub_session.rules` | null | Extra rules for the brief, as text with one rule on each line |
-| `sub_session.flags.<agent>` | none, required | The CLI flags that give a sub session its permissions. See below |
+| `sub_session.runner` | `cli` | How each sub session runs. `cli` runs the agent CLI through its adapter. `desktop` runs a session of the Claude Desktop app that the user can open and steer, and needs the main agent `claude` in a Claude Desktop chat. See [adapters/desktop.md](adapters/desktop.md) |
+| `sub_session.flags.<agent>` | none, required with the runner `cli` | The CLI flags that give a sub session its permissions. See below. The runner `desktop` does not use them |
 | `protected_paths` | `AGENTS.md`, `CLAUDE.md`, `.claude/`, `.ship-features.yml` | A sub session reports a wanted change to these paths and commits none |
 | `review.rules_heading` | `## Review guidelines` | The heading of the section of `rules.file` with the review rules. Preflight checks that it exists |
 | `review.history_dir` | `tmp/review` | The directory in the worktree that gets the comment of each earlier round. Git must ignore it. A relative path without a `.` or `..` part |
@@ -93,7 +96,7 @@ The default is one gate `plan` with the check "Scope" of the example.
 
 `sub_session.flags.<agent>` and `review.flags.<agent>` are lists of strings. Each string is one argument. The key is the agent name, the file name of its adapter.
 
-A headless sub session has nobody to answer a permission prompt, and it runs `git commit`, `git push`, `gh` and the commands of the project. Its flags must allow these. The config has no default, and preflight stops without a value for the main agent. `check sub` of the adapter fails when the flags do not set the permissions of the agent, so the CLI never runs with the permissions of a local user config. The probe of preflight starts one sub session with these flags.
+A headless sub session has nobody to answer a permission prompt, and it runs `git commit`, `git push`, `gh` and the commands of the project. Its flags must allow these. The config has no default, and with the runner `cli` preflight stops without a value for the main agent. `check sub` of the adapter fails when the flags do not set the permissions of the agent, so the CLI never runs with the permissions of a local user config. The probe of preflight starts one sub session with these flags.
 
 The permission options come first in `sub_session.flags.<agent>`, before each other option. `check sub` reads only that first part. [adapters/README.md](adapters/README.md#permission-flags) has working values for each adapter.
 

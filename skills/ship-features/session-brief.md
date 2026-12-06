@@ -1,6 +1,6 @@
 # Sub session brief
 
-The orchestrator of [ship-features](SKILL.md) fills the template and saves it as `slice-<id>/brief.md` in the run directory. The file is the prompt of the `start` verb. The messages at the end of this file are the later messages, each sent with the `send` verb from a file `slice-<id>/message-<turn>.md`, where `<turn>` is the turn counter of that turn.
+The orchestrator of [ship-features](SKILL.md) fills the template and saves it as `slice-<id>/brief.md` in the run directory. The file is the prompt of the start step of the runner. The messages at the end of this file are the later messages, each sent with the send step of the runner from a file `slice-<id>/message-<turn>.md`, where `<turn>` is the turn counter of that turn.
 
 Replace each `{{placeholder}}`. `{{repo}}` is `<host>/<repo>` of [State](SKILL.md#state), and `{{run id}}` is the run id. Write the brief in English. Keep the text of the spec in its own language. `{{first report number}}` is 1. A replacement session gets the number and the "Setup" of "Replacement session" in [Resume](SKILL.md#resume).
 
@@ -66,6 +66,8 @@ Below these lines, give the evidence of the status:
 ```
 
 `{{workflow line}}` is "Follow the section "{{workflow}}" of `{{rules.file}}` from its start to the open pull request." With `workflow` null it is "Plan the slice, build it with tests, push the branch with `git push {{base.remote}} HEAD:refs/heads/{{branch}}` and open a pull request against `{{base.branch}}`. One pull request is one change that the code on the base branch survives."
+
+With the runner `desktop`, "Setup" starts with the line of **Branch** in [desktop.md](adapters/desktop.md).
 
 ## Replacement setup
 

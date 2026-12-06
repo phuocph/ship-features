@@ -8,6 +8,8 @@ An adapter is one POSIX `sh` script that drives one agent CLI. The orchestrator 
 | `codex.sh` | Codex | `codex exec`. `SHIP_FEATURES_CODEX` sets another path. Without it, `codex` on `PATH`, then the CLI inside the ChatGPT app on macOS |
 | `fake.sh` | none | Calls no agent. The tests and `--dry-run` use it |
 
+This contract is for the runner `cli` of `sub_session.runner` and for each review. The runner `desktop` has no script. [desktop.md](desktop.md) has its steps.
+
 ## Verbs
 
 Each verb prints one JSON object on its last line and uses its exit status.
@@ -46,6 +48,8 @@ A verb that runs an agent writes these files. The directory of the out prefix is
 The result object has `verb`, `agent`, `exit`, `limit`, `errors` (the line count of `.errors`), `out_prefix`, `session` and `failed`, the list of files that the adapter could not write, one path for each item. `limit` is true when `.log` or `.errors` shows a usage limit, a session limit or a rate limit. `.errors` has the error messages of the agent output too, such as each item of `errors` of a Claude result. The adapter prints the result after it wrote `.exit`. When the write of `.exit` fails, the printed result has the exit 70 and names `.exit` in `failed`.
 
 When `.exit` exists, each other file of the verb exists. [wait.sh](../scripts/wait.sh) reads these files and gives `done`, `stopped`, `dead`, `not_started`, `stalled`, `timeout` or `unknown`. `dead` means that the agent and the adapter shell ended without `.exit`. A zombie process, which ended and was not reaped, counts as ended. `unknown` means that `kill -0` finds a pid of the file alive, and the one `ps` read of its state and its start fails or gives no start. Then `wait.sh` cannot tell whether the agent still runs.
+
+`wait.sh --report <report file> <report seen> <out prefix> ...` is the wait of the runner `desktop`. It gives `done` when the first `REPORT: <n>` line of the report file has a number above `<report seen>`, and reads no `.pid` and no `.exit`. `stalled` and `timeout` work as above.
 
 ## Review result
 

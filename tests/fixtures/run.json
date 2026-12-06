@@ -67,7 +67,8 @@
           "--allowedTools",
           "Bash(git:*),Bash(gh:*)"
         ]
-      }
+      },
+      "runner": "cli"
     },
     "protected_paths": [
       "AGENTS.md",

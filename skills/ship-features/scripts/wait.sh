@@ -1,14 +1,16 @@
 #!/bin/sh
 set -u
 
-usage='usage: wait.sh <out prefix> <started at> <limit seconds> <stall minutes> [<worktree>]'
+usage='usage: wait.sh [--report <report file> <report seen>] <out prefix> <started at> <limit seconds> <stall minutes> [<worktree>]'
 
 here=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd) || exit 70
 . "$here/../adapters/lib.sh"
+report_file='' seen=0
+if [ "${1:-}" = --report ]; then [ $# -ge 3 ] || sf_usage "$usage"; report_file=$2 seen=$3; shift 3; fi
 
 [ $# -eq 4 ] || [ $# -eq 5 ] || sf_usage "$usage"
 prefix=$1 started=$2 limit=$3 stall=$4 worktree=${5:-}
-for n in "$started" "$limit" "$stall"; do
+for n in "$started" "$limit" "$stall" "$seen"; do
   case $n in ''|*[!0-9]*|0?*) sf_usage "$usage" ;; esac
   [ "${#n}" -le 10 ] || sf_usage "$usage"
 done
@@ -40,12 +42,16 @@ active() {
 }
 
 while :; do
-  if status; then
+  if [ -n "$report_file" ]; then
+    n=$(sed -n 's/^REPORT: *\([0-9]\{1,9\}\) *$/\1/p' "$report_file" 2> /dev/null | head -n 1)
+    [ "${n:-0}" -gt "$seen" ] && report "done" 0
+  elif status; then
     [ "$x" = 143 ] && report stopped 0 "$x"
     report "done" 0 "$x"
   fi
   now=$(date +%s)
-  if [ -s "$prefix.pid" ]; then
+  if [ -n "$report_file" ]; then :
+  elif [ -s "$prefix.pid" ]; then
     live || { _l=$?; status && continue; [ "$_l" -eq 2 ] && report unknown 3; report dead 2; }
   elif [ $((now - started)) -ge "$grace" ]; then
     status && continue

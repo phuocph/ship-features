@@ -731,7 +731,8 @@
           "required": [
             "setup",
             "rules",
-            "flags"
+            "flags",
+            "runner"
           ]
         },
         "review": {
@@ -793,6 +794,49 @@
           "required": [
             "language"
           ]
+        }
+      }
+    }
+  },
+  "if": {
+    "required": [
+      "config"
+    ],
+    "properties": {
+      "config": {
+        "properties": {
+          "sub_session": {
+            "required": [
+              "runner"
+            ],
+            "properties": {
+              "runner": {
+                "const": "desktop"
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "then": {
+    "properties": {
+      "models": {
+        "properties": {
+          "orchestrator": {
+            "properties": {
+              "agent": {
+                "const": "claude"
+              }
+            }
+          },
+          "sub_session": {
+            "properties": {
+              "agent": {
+                "const": "claude"
+              }
+            }
+          }
         }
       }
     }
