@@ -32,6 +32,7 @@ prep() {
   while [ ! -s "$out.exit" ] && [ "$i" -lt 20 ]; do sleep 1; i=$((i + 1)); done
   [ "$(cat "$out.exit" 2> /dev/null)" = 0 ] || fail "the review of point 2 did not pass with the worktree path of the ledger: $(cat "$out.out" "$out.errors" 2> /dev/null)"
   [ -s "$out.review.json" ] || fail "the review of point 2 wrote no review.json"
+  [ "$(jq -r 'select(.type == "fake") | .cwd' "$out.events.jsonl")" = "$(cd "$wt" && pwd -P)" ] || fail "the reviewer did not run in the slice worktree: $(cat "$out.events.jsonl")"
 }
 prep
 grep -q 'replies.md' "$tmp/block.sh" || fail "review.md point 2 copies no replies file"

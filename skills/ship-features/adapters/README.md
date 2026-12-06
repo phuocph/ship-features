@@ -69,7 +69,7 @@ Each adapter removes the session variables of a parent agent session (`CLAUDECOD
 
 **`codex.sh`**
 
-- `start` runs `codex exec --json -C <worktree> -c project_doc_max_bytes=<budget> [-m <model>] [-c model_reasoning_effort="<effort>"] [flags] -` with the prompt on stdin. `send` runs `codex exec resume --json -c project_doc_max_bytes=<budget> [-m] [-c] [flags] <session id> -` from the worktree, because `resume` keeps the directory of the session and refuses a directory outside git.
+- `start` runs `codex exec --json -C "<worktree>" -c project_doc_max_bytes=<budget> [-m <model>] [-c model_reasoning_effort="<effort>"] [flags] -` with the prompt on stdin. `send` runs `codex exec resume --json -c project_doc_max_bytes=<budget> [-m] [-c] [flags] <session id> -` from the worktree, because `resume` keeps the directory of the session and refuses a directory outside git.
 - `resume` has no `-s`. Give a sandbox as `-c sandbox_mode="..."`, which `exec` and `exec resume` both take.
 - A sub session that commits needs `-c sandbox_mode="danger-full-access"`. The `workspace-write` sandbox keeps each `.git` path read-only. See `docs/spikes.md` of the plugin repository.
 - `review` runs `codex exec review --base <base ref> -c project_doc_max_bytes=<budget> --json`. The budget is `SHIP_FEATURES_CODEX_DOC_BYTES`, default 65536. A Codex review reads its rules from `AGENTS.md` of the worktree and takes no prompt, so `<rules heading>` has no effect, and `check review` fails for another rules file. `check` of each role fails when `AGENTS.md` at the root of the worktree is over the budget, or when `AGENTS.override.md` exists. The last flag is always `-c sandbox_mode="read-only"`, after `review.flags.codex`, so the reviewer cannot write files or call GitHub with write access.

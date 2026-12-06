@@ -8,7 +8,7 @@ tmp=$(cd "$(mktemp -d)" && pwd -P)
 pids=''
 trap 'exec 2> /dev/null; for p in $pids; do kill "$p" 2> /dev/null; done; rm -rf "$tmp"' EXIT
 fail() { echo "  wait_test: $*" >&2; exit 1; }
-mkdir -p "$tmp/run" "$tmp/wt"
+mkdir -p "$tmp/run" "$tmp/my wt"
 now=$(date +%s)
 old=$((now - 3600))
 
@@ -70,7 +70,7 @@ expect $? 2 "$tmp/out" not_started "no pid file 121 seconds after the start"
 
 p="$tmp/run/t8"
 printf 'Continue.\n' > "$tmp/message.md"
-SHIP_FEATURES_FAKE_CASE=hang sh "$fake" send s-1 "$tmp/wt" "$tmp/message.md" "$p" > /dev/null 2>&1 & adapter=$!
+SHIP_FEATURES_FAKE_CASE=hang sh "$fake" send s-1 "$tmp/my wt" "$tmp/message.md" "$p" > /dev/null 2>&1 & adapter=$!
 pids="$pids $adapter"
 wait_for "$p.pid"
 read -r agent _ < "$p.pid"
@@ -87,23 +87,23 @@ expect $? 2 "$tmp/out" dead "an agent that ended without an exit file"
 
 p="$tmp/run/t9"
 printf '%s\n' "$live_line" > "$p.pid"
-mkdir -p "$tmp/wt/sub"
-echo x > "$tmp/wt/sub/file"
-find "$tmp/run" "$tmp/wt" -exec touch -t 202001010000 {} +
-sh "$wait_sh" "$p" "$old" 5 1 "$tmp/wt" > "$tmp/out"
+mkdir -p "$tmp/my wt/sub"
+echo x > "$tmp/my wt/sub/file"
+find "$tmp/run" "$tmp/my wt" -exec touch -t 202001010000 {} +
+sh "$wait_sh" "$p" "$old" 5 1 "$tmp/my wt" > "$tmp/out"
 expect $? 2 "$tmp/out" stalled "no change in the worktree and the out files"
-sh "$wait_sh" "$p" "$old" 1 0 "$tmp/wt" > "$tmp/out"
+sh "$wait_sh" "$p" "$old" 1 0 "$tmp/my wt" > "$tmp/out"
 expect $? 1 "$tmp/out" timeout "stall minutes 0"
-TZ=JST-9 sh "$wait_sh" "$p" "$old" 1 0 "$tmp/wt" > "$tmp/out"
+TZ=JST-9 sh "$wait_sh" "$p" "$old" 1 0 "$tmp/my wt" > "$tmp/out"
 expect $? 1 "$tmp/out" timeout "a pid file read under TZ=JST-9"
-sh "$wait_sh" "$p" $((now - 30)) 1 1 "$tmp/wt" > "$tmp/out"
+sh "$wait_sh" "$p" $((now - 30)) 1 1 "$tmp/my wt" > "$tmp/out"
 expect $? 1 "$tmp/out" timeout "a turn younger than the stall minutes"
-echo y > "$tmp/wt/sub/file"
-sh "$wait_sh" "$p" "$old" 1 1 "$tmp/wt" > "$tmp/out"
+echo y > "$tmp/my wt/sub/file"
+sh "$wait_sh" "$p" "$old" 1 1 "$tmp/my wt" > "$tmp/out"
 expect $? 1 "$tmp/out" timeout "a file of the worktree changed"
-find "$tmp/wt" -exec touch -t 202001010000 {} +
+find "$tmp/my wt" -exec touch -t 202001010000 {} +
 echo line >> "$p.log"
-sh "$wait_sh" "$p" "$old" 1 1 "$tmp/wt" > "$tmp/out"
+sh "$wait_sh" "$p" "$old" 1 1 "$tmp/my wt" > "$tmp/out"
 expect $? 1 "$tmp/out" timeout "an out file changed"
 find "$tmp/run" -exec touch -t 202001010000 {} +
 sh "$wait_sh" "$p" "$old" 1 1 > "$tmp/out"
@@ -158,6 +158,6 @@ usage_error "$p"
 usage_error "$p" x 1 0
 usage_error "$p" "$now" 1
 usage_error "$p" "$now" 1 0 "$tmp/no-such-dir"
-usage_error "$p" "$now" 1 0 "$tmp/wt" extra
+usage_error "$p" "$now" 1 0 "$tmp/my wt" extra
 usage_error "$p" "$now" 08 0
 exit 0

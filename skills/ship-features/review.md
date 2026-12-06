@@ -6,7 +6,7 @@ Step 5 of [ship-features](SKILL.md). A `pr_open` report starts a round. Each rev
 
 1. **Check the head.** Set the status `reviewing`. Run `gh pr view <number> --json state,baseRefName,headRefName,headRefOid`. A round starts on an open pull request to `base.branch` from the branch of the ledger, with a head that the worktree has and no failed check. Each other case starts no round:
    - A closed pull request gets `closed: true` and parks the slice with `pr_closed`. A merged one runs [After the merge](deploy.md#after-the-merge).
-   - `headRefOid` differs from `git -C <worktree> rev-parse HEAD`, or `git -C <worktree> status --porcelain --untracked-files=no` prints a line. Send the `HEAD` message.
+   - `headRefOid` differs from `git -C "<worktree>" rev-parse HEAD`, or `git -C "<worktree>" status --porcelain --untracked-files=no` prints a line. Send the `HEAD` message.
    - `gh pr checks <number>` shows a failed check. Send the `CHECKS` message.
 
    Add 1 to `sent_back` of the pull request with each `HEAD` and `CHECKS` message, also in step 6. When `sent_back` is 3, send no message and park the slice with `needs_user`.
@@ -54,13 +54,13 @@ Step 5 of [ship-features](SKILL.md). A `pr_open` report starts a round. Each rev
 
    ```bash
    { printf '### Review, round %s, head %s\n\nReviewer: %s, %s, effort %s. Verdict: %s.\n\n' "<attempt>" "<head sha>" "<review agent>" "<model of session.json>" "<effort of session.json>" "<verdict>"
-     jq -r '.explanation, "", (.findings[] | "- **\(.title)** (priority \(.priority // "from the title"), `\(.file):\(.start_line)-\(.end_line)`)\n\n  \(.body)\n")' "<out>.review.json"; } > "<out>.comment.md"
+     jq -r --slurpfile d "<out>.dismissed.json" '(reduce $d[0][] as $x ({}; .[$x.index | tostring] = $x.reason)) as $gone | .explanation, "", (.findings | to_entries[] | $gone[.key | tostring] as $why | .value | "- **\(.title)**\(if $why then " dismissed: \($why)" else "" end) (priority \(.priority // "from the title"), `\(.file):\(.start_line)-\(.end_line)`)\n\n  \(.body)\n")' "<out>.review.json"; } > "<out>.comment.md"
    gh pr comment <number> --body-file "<out>.comment.md"
    ```
 
 8. **Act on the result.** First put each new reply of this round in the pull request body, under the line "Replies to the review", with `gh pr edit <number> --body-file`.
    - **Approved.** Put each finding of `follow_ups` of point 5 in the risk section of the pull request body, under the line "Follow-ups from the review", with `gh pr edit <number> --body-file`. Write the count to `follow_ups`. Go to step 6.
-   - **Not approved, fewer than `review.max_rounds` rounds after `cap_base`.** Send the `REVIEW` message with each finding of `send` of point 5, and write `owner: sub_session`. When a mechanism got a blocking finding in the round before too, as its comment file shows, the message asks for a simpler design of that mechanism, not one more guard. When no finding blocks, also send `explanation`. The sub session fixes, pushes and reports `pr_open`, and the next round starts at point 1.
+   - **Not approved, fewer than `review.max_rounds` rounds after `cap_base`.** Send the `REVIEW` message with each finding of `send` of point 5, and write `owner: sub_session`. When a mechanism got a blocking finding in the round before too, the message asks for a simpler design of that mechanism, not one more guard. A finding marked dismissed in the comment file did not block. When no finding blocks, also send `explanation`. The sub session fixes, pushes and reports `pr_open`, and the next round starts at point 1.
    - **Not approved, at `review.max_rounds` rounds after `cap_base`.** Park the slice with `review_cap`.
 9. **Disputes.** The sub session can dispute a finding in its report. Follow the request or the input of the finding through the code. A true finding goes back with the proof. For a false finding, run the next round on the same head. A finding that the reviewer gives again parks the slice with `disputed_finding`, with both positions in `reason`.
 
