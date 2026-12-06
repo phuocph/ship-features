@@ -10,7 +10,7 @@ sub_session:
     <agent>: ["<flag>", "<value>"]
 ```
 
-A run merges each approved pull request. The plugin has no merge option.
+A run merges each approved pull request.
 
 ## Keys
 

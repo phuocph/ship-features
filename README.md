@@ -35,7 +35,7 @@ codex plugin add ship-features@ship-features
 
 Call it with `$ship-features:ship-features <spec path or slice>` and `$ship-features:to-slice <request>`.
 
-**A run merges each approved pull request by default.** See [Config](#config) before the first run.
+**A run merges each approved pull request.** See [Config](#config) before the first run.
 
 Each tool needs `git`, `gh` (signed in), `jq` and a POSIX `sh`. The reviewer agent can differ from the main agent, and then its CLI must be signed in too.
 
@@ -51,7 +51,7 @@ sub_session:
 
 [config.md](skills/ship-features/config.md) is the reference of each key. [examples/](examples/) has a minimal config and the config of a Rails project that deploys with Kamal.
 
-**A run merges.** A run merges each approved pull request into the base branch. When the config has `deploy.workflow`, each merge also deploys. The plugin has no merge option, so a user who wants no merge does not start a run. The first line of the preflight message says that the run merges and names `deploy.workflow`.
+**A run merges.** A run merges each approved pull request into the base branch. When the config has `deploy.workflow`, each merge also deploys. The first line of the preflight message says that the run merges and names `deploy.workflow`.
 
 **The plugin deletes no branch.** Turn on "Automatically delete head branches" in the settings of the repository on GitHub, so GitHub deletes the branch of each merged pull request. Preflight says whether the setting is on.
 

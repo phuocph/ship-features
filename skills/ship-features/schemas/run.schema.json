@@ -169,16 +169,12 @@
                 "string",
                 "null"
               ]
-            },
-            "confirmed": {
-              "type": "boolean"
             }
           },
           "required": [
             "agent",
             "model",
-            "effort",
-            "confirmed"
+            "effort"
           ]
         },
         "sub_session": {
@@ -377,12 +373,6 @@
               "null"
             ]
           },
-          "brief": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
           "turn": {
             "type": "integer",
             "minimum": 0
@@ -426,19 +416,9 @@
               "type": "string"
             }
           },
-          "plan_approved": {
-            "type": "boolean"
-          },
           "plan_rounds": {
             "type": "integer",
             "minimum": 0
-          },
-          "pr_count": {
-            "type": [
-              "integer",
-              "null"
-            ],
-            "minimum": 1
           },
           "pr_branches": {
             "type": "array",
@@ -561,7 +541,6 @@
           "session_id",
           "branch",
           "worktree",
-          "brief",
           "turn",
           "out_prefix",
           "out_started",
@@ -570,9 +549,7 @@
           "no_report_turns",
           "wanted_changes",
           "gates_passed",
-          "plan_approved",
           "plan_rounds",
-          "pr_count",
           "pr_branches",
           "prs"
         ]
