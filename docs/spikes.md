@@ -108,7 +108,7 @@ The first review of the pull request found more races of the files: a release or
 
 ## Mutation checks (version 2)
 
-Each row is one change to a scratch copy of `wait.sh` or of an adapter. W rows run `tests/wait_test.sh`. A and R rows run `tests/adapter_contract_test.sh`, except R1 to R5, R26 and R27, which run `tests/wait_test.sh`. R1 to R25 are the fixes of review round 1, R26 to R47 the fixes of round 2, R48 to R53 the fixes of round 3, R54 to R62 the fixes of round 4, and R63 to R65 the fixes of round 5. Each of the 104 mutations makes its test fail on macOS, except R25, which fails in `ubuntu:26.04`. R26 and R27 fail on both. Round 4 ran again only the rows of the tests that it changed, on macOS: R16 to R19, R27 to R29 and R48 to R62. Round 5 ran R16, R19 and R63 to R65 on macOS. Round 5 replaced the Codex flag denylist with an allowlist, so R17 and R55 to R58 name code that is gone. It moved the KILL proof to its own `.kill` marker, so R28 and R49 name a compare that is gone, and R29 changes a marker that no test reads now. The last column names the first case that fails.
+Each row is one change to a scratch copy of `wait.sh` or of an adapter. W rows run `tests/wait_test.sh`. A and R rows run `tests/adapter_contract_test.sh`, except R1 to R5, R26 and R27, which run `tests/wait_test.sh`. R1 to R25 are the fixes of review round 1, R26 to R47 the fixes of round 2, R48 to R53 the fixes of round 3, R54 to R62 the fixes of round 4, R63 to R65 the fixes of round 5, and R66 to R72 the launcher of round 5. Each of the 111 mutations makes its test fail on macOS, except R25, which fails in `ubuntu:26.04`. R26 and R27 fail on both. Round 4 ran again only the rows of the tests that it changed, on macOS: R16 to R19, R27 to R29 and R48 to R62. Round 5 ran R16, R19 and R63 to R72 on macOS. R66 to R72 run `tests/action_test.sh`. Round 5 replaced the Codex flag denylist with an allowlist, so R17 and R55 to R58 name code that is gone. It moved the KILL proof to its own `.kill` marker, so R28 and R49 name a compare that is gone, and R29 changes a marker that no test reads now. The last column names the first case that fails.
 
 | # | File | Mutation | First failing case |
 |---|---|---|---|
@@ -216,6 +216,13 @@ Each row is one change to a scratch copy of `wait.sh` or of an adapter. W rows r
 | R63 | `codex.sh` | Codex check takes `-c` with a value without `=` | codex check sub AGENTS.md ... -c novalue |
 | R64 | `codex.sh` | Codex check takes each argument | codex check sub AGENTS.md ... --json |
 | R65 | `codex.sh` | Codex check takes `--json` | codex check sub AGENTS.md ... --json |
+| R66 | `action.sh` | The launcher runs with the mode off | merge with merge off gives exit 0, 3 expected |
+| R67 | `action.sh` | The launcher ignores hammer | hammer with hammer off gives exit 0, 3 expected |
+| R68 | `action.sh` | The launcher ignores merge | merge with merge off gives exit 0, 3 expected |
+| R69 | `action.sh` | The launcher writes no pid file | merge with merge on wrote no pid file |
+| R70 | `action.sh` | The launcher writes its pid file after the mode read | merge with merge off wrote no pid file |
+| R71 | `action.sh` | The launcher runs the command as a child | the pid file names another process than the command |
+| R72 | `action.sh` | The launcher runs on an unreadable ledger | merge with no ledger gives exit 0, 70 expected |
 
 Notes:
 

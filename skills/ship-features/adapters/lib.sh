@@ -81,11 +81,7 @@ sf_run() {
   [ -z "$sf_failed" ] || return 70
   (
     _i=0
-    until [ -f "$_prefix.pid" ] && [ -s "$_prefix.pid" ]; do
-      [ "$_i" -lt 30 ] || exit 70
-      sleep 1
-      _i=$((_i + 1))
-    done
+    until [ -f "$_prefix.pid" ] && [ -s "$_prefix.pid" ]; do [ "$_i" -lt 30 ] || exit 70; sleep 1; _i=$((_i + 1)); done
     cd "$_dir" && exec "$@"
   ) < "$_input" > "$_prefix.events.jsonl" 2> "$_prefix.log" &
   _child=$!
@@ -194,20 +190,11 @@ sf_check_begin() {
   [ -f "$rules" ] || sf_check_fail "$1" "$role" "The rules file $rules does not exist." "Set rules.file to a file at the root of the worktree."
 }
 
-sf_self_fail() {
-  jq -nc --arg a "$1" --arg p "$2" '{agent: $a, session_id: null, model: null, effort: null, problem: $p}'
-  exit 1
-}
+sf_self_fail() { jq -nc --arg a "$1" --arg p "$2" '{agent: $a, session_id: null, model: null, effort: null, problem: $p}'; exit 1; }
 
-sf_check_fail() {
-  jq -nc --arg a "$1" --arg r "$2" --arg p "$3" --arg f "$4" '{agent: $a, role: $r, ok: false, problem: $p, fix: $f}'
-  exit 1
-}
+sf_check_fail() { jq -nc --arg a "$1" --arg r "$2" --arg p "$3" --arg f "$4" '{agent: $a, role: $r, ok: false, problem: $p, fix: $f}'; exit 1; }
 
-sf_check_pass() {
-  jq -nc --arg a "$1" --arg r "$2" --arg d "$3" '{agent: $a, role: $r, ok: true, detail: $d}'
-  exit 0
-}
+sf_check_pass() { jq -nc --arg a "$1" --arg r "$2" --arg d "$3" '{agent: $a, role: $r, ok: true, detail: $d}'; exit 0; }
 
 sf_main() {
   _verb=${1:-}
