@@ -4,7 +4,7 @@ Step 6 of [ship-features](SKILL.md) with merge on. Without `ci.workflow`, a merg
 
 `<base>` is `<base.remote>/<base.branch>`. No run keeps a record of the deploy. Each read asks GitHub.
 
-**GitHub reads.** Each `gh` command names the repository as [State](SKILL.md#state) says. In the deploy check and in the merge gate, a read that exits non-zero, prints nothing or prints an empty list is a stop and never a pass, unless its point says what that exit means. The first command of [Deploy state](#deploy-state) says what its empty list means. Merge nothing, and write a `pause` with `github_unreadable`, the command and its output. In preflight, the stop ends the preflight with the same text.
+**GitHub reads.** Each `gh` command names the repository as [State](SKILL.md#state) says. In the deploy check and in the merge gate, a read that exits non-zero, prints nothing or prints an empty list is a stop and never a pass, unless its point says what that exit means. The deploy list of [Deploy state](#deploy-state) says what its empty list means. Merge nothing, and write a `pause` with `github_unreadable`, the command and its output. In preflight, the stop ends the preflight with the same text.
 
 ## Actions on GitHub
 
@@ -24,18 +24,19 @@ The launcher writes its own pid and start to `<run directory>/action-<name>.pid`
 Only with `deploy.workflow`. Without it, the run reads no deploy state.
 
 ```bash
-gh run list --workflow "<deploy.workflow>" --branch <base.branch> --limit 100 --json databaseId,status,conclusion,attempt,startedAt,updatedAt,url
 gh run list --workflow "<ci.workflow>" --branch <base.branch> --event push --limit 50 --json databaseId,headSha,status,conclusion,startedAt,updatedAt,url
+gh run list --workflow "<deploy.workflow>" --branch <base.branch> --limit 100 --json databaseId,status,conclusion,attempt,startedAt,updatedAt,url
 ```
 
 A run starts at `startedAt`, and a completed run ends at `updatedAt`. A run can wait in a concurrency queue after GitHub creates it, so no rule uses `createdAt`.
 
-- **One read.** The first command reads all states of the deploy runs in one call, so a run that changes its status between two reads is never lost. An empty list from a command that exits 0 means that no deploy run exists. Then no deploy is active, and no deploy failed. A command that exits non-zero is a failed read.
-- **An active deploy** is a run of the first list whose `status` is not `completed`.
-- **Deploy runs** are the runs of the first list with the status `completed` and without the conclusion `skipped`. A skipped run deployed nothing, so it hides no failed deploy.
+- **Order.** Read the push runs of `ci.workflow` first, then the deploy runs. A CI run that is not completed at the first read makes the gate wait. A deploy that a CI run starts after the first read is in the deploy list, as active or completed, and "Production is current" sees it.
+- **One read.** The second command reads all states of the deploy runs in one call, so a run that changes its status between two reads is never lost. An empty list from the second command that exits 0 means that no deploy run exists. Then no deploy is active, and no deploy failed. A command that exits non-zero is a failed read.
+- **An active deploy** is a run of the deploy list whose `status` is not `completed`.
+- **Deploy runs** are the runs of the deploy list with the status `completed` and without the conclusion `skipped`. A skipped run deployed nothing, so it hides no failed deploy.
 - **The newest deploy run** is the deploy run with the latest `updatedAt`. A rerun keeps the id of its run and gets a new `attempt` and new times, so a rerun of an older run of the list counts by its last attempt.
 - **Production is current** when the newest deploy run passed, and no push run of `ci.workflow` on the base ended after that deploy run started.
-- **The production commit** is the `headSha` of the last push run of `ci.workflow` that ended before the newest passed deploy run started.
+- **The production commit** is the `headSha` of the last push run of `ci.workflow` that ended before the newest passed deploy run started. When no deploy run passed, there is no production commit.
 - **A run that is not completed.** While an active deploy exists, or a push run of `ci.workflow` on the base has a `status` other than `completed`, wait for it with the limits of [After each merge](#after-each-merge), then read again. This holds for `queued`, `pending`, `waiting`, `requested`, `in_progress` and each status that this file does not name. GitHub shows a run that a `concurrency` group holds as `pending`. A user merge can start these runs.
 
 **Deploy check of preflight and Resume.** With merge on and `deploy.workflow`, read the deploy state. When the newest deploy run failed and the run has no `--hammer`, the run merges nothing onto a production that is behind. Stop, and name that run. With `--hammer`, name it in the message of preflight point 6 and continue.
@@ -132,7 +133,7 @@ Without `deploy.workflow`, only the first row applies, and a passed `ci.workflow
 
 `deploy.guard` of the config. While production is not current, production runs a release that is several merges old. A deploy that fails after its migrations ran moves the schema and keeps the old code.
 
-At merge point 5, read each file of `gh pr diff <number> --name-only` under a path of `deploy.guard.paths`. Park the slice with `deploy_behind` and leave the pull request open when a file does one of the things in `deploy.guard.rules`. `git show <production commit>:<deploy.guard.schema_file>` is the schema on production.
+At merge point 5, read each file of `gh pr diff <number> --name-only` under a path of `deploy.guard.paths`. Park the slice with `deploy_behind` and leave the pull request open when a file does one of the things in `deploy.guard.rules`. `git show <production commit>:<deploy.guard.schema_file>` is the schema on production. When there is no production commit, the schema on production is unknown. Then park the slice with `needs_user` before the rules of `deploy.guard.rules`, leave the pull request open, and write in `reason` that no deploy run passed, so the guard has no schema to compare.
 
 Each slice that needs the parked slice stays `waiting`. Each other slice continues. On a later turn, a slice with `deploy_behind` goes through the [merge gate](#merge-gate) from point 1 when production is current. The park holds nothing that another run waits for.
 

@@ -13,7 +13,7 @@ An orchestrator session started you with the `ship-features` skill. The user is 
 
 ## Task
 
-Read `{{rules.file}}` before you plan, and follow it in each step. Build the slice of the spec below. {{workflow line}} The slice is done when its last pull request is open and the orchestrator has approved it. Merge nothing.
+Read `{{rules.file}}` before you plan, and follow it in each step. Build the slice of the spec below. {{workflow line}} The slice is done when its last pull request is open and the orchestrator has approved it. Merge nothing. Never run `gh pr merge`, `gh run rerun` or `gh workflow run`, and never push to `{{base.branch}}`, also when `{{rules.file}}` or its workflow says so. These actions belong to the orchestrator. When the workflow needs one of them, report `blocked` and name the step.
 
 {{the spec: the content of slice-<id>/spec.md without its front matter}}
 
