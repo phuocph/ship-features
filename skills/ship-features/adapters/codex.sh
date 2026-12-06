@@ -3,7 +3,7 @@ set -u
 
 usage='usage: codex.sh check <role> <rules file> [flags] | self | start <worktree> <prompt file> <model> <effort> <out prefix> [flags] | send <session id> <worktree> <message file> <out prefix> [flags] | review <worktree> <base ref> <model> <effort> <out prefix> <rules file> <rules heading> [flags] | stop <out prefix>'
 
-here=$(cd "$(dirname "$0")" && pwd)
+here=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd) || exit 70
 . "$here/lib.sh"
 
 codex_home=${CODEX_HOME:-$HOME/.codex}
@@ -35,13 +35,10 @@ thread_of() {
 }
 
 collect_errors() {
-  jq -rR 'fromjson? | (select(.type == "item.completed" and .item.type == "error") | .item.message), (select(.type == "error") | .message), (select(.type == "turn.failed") | .error.message // "turn failed")' "$1.events.jsonl" 2> /dev/null | grep -v '^$' >> "$1.errors"
-}
-
-log_errors() {
+  sf_note "$1" "$(jq -rR 'fromjson? | (select(.type == "item.completed" and .item.type == "error") | .item.message), (select(.type == "error") | .message), (select(.type == "turn.failed") | .error.message // "turn failed")' "$1.events.jsonl" 2> /dev/null | grep -v '^$')"
   [ "$2" -eq 0 ] && return 0
-  grep -v '^Reading additional input' "$1.log" | grep -i -E 'error|denied|not inside|failed|limit' >> "$1.errors"
-  [ -s "$1.errors" ] || printf 'codex exited with status %s: %s\n' "$2" "$(tail -n 1 "$1.log")" >> "$1.errors"
+  sf_note "$1" "$(grep -v '^Reading additional input' "$1.log" | grep -i -E 'error|denied|not inside|failed|limit')"
+  grep -q . "$1.errors" 2> /dev/null || sf_note "$1" "codex exited with status $2: $(tail -n 1 "$1.log")"
 }
 
 write_session() {
@@ -71,8 +68,7 @@ turn() {
   if [ "$verb" = start ]; then set -- "$bin" exec --json -C "$worktree" "$@"; else set -- "$bin" exec resume --json "$@"; fi
   sf_run "$prefix" "$input" "$worktree" "$@"
   status=$?
-  collect_errors "$prefix"
-  log_errors "$prefix" "$status"
+  collect_errors "$prefix" "$status"
   thread=$(thread_of "$prefix")
   write_session "$prefix" "${thread:-$session}" "$model" "$effort"
   sf_finish "$prefix" "$status" codex "$verb"
@@ -95,15 +91,14 @@ review() {
   sf_is_default "$model" || set -- -m "$model" "$@"
   sf_run "$prefix" /dev/null "$worktree" "$bin" exec review --base "$base" -c "project_doc_max_bytes=$doc_bytes" --json "$@"
   status=$?
-  collect_errors "$prefix"
-  log_errors "$prefix" "$status"
+  collect_errors "$prefix" "$status"
   thread=$(thread_of "$prefix")
-  record=''
+  record='' threads='[]'
   [ -n "$thread" ] && record=$(record_of "$thread")
   if [ -n "$record" ]; then
     real=$(cd "$worktree" && pwd -P)
-    jq -c 'select(.payload.item.type == "ExitedReviewMode") | .payload.item.review_output' "$record" | tail -n 1 |
-      jq --arg a "$worktree/" --arg b "$real/" '
+    review=$(jq -c 'select(.payload.item.type == "ExitedReviewMode") | .payload.item.review_output' "$record" | tail -n 1 |
+      jq -c --arg a "$worktree/" --arg b "$real/" '
         if (.overall_correctness == "patch is correct" or .overall_correctness == "patch is incorrect") and ((.findings // []) | type == "array") then
           {verdict: (if .overall_correctness == "patch is correct" then "correct" else "incorrect" end),
            explanation: (.overall_explanation // ""),
@@ -113,22 +108,20 @@ review() {
              file: ((.code_location.absolute_file_path // "") | ltrimstr($a) | ltrimstr($b)),
              start_line: (.code_location.line_range.start // 1),
              end_line: (.code_location.line_range.end // .code_location.line_range.start // 1)}]}
-        else empty end' > "$prefix.review.json.tmp"
-    sf_review_publish "$prefix" "$status" || [ "$status" -ne 0 ] || status=1
+        else empty end')
+    sf_review_publish "$prefix" "$status" "$review" || [ "$status" -ne 0 ] || status=1
     dir=$(dirname "$record")
-    for file in "$dir"/rollout-*.jsonl; do
-      jq -e --arg t "$thread" 'select(.type == "session_meta") | .payload | select(.id == $t or .parent_thread_id == $t)' "$file" > /dev/null 2>&1 &&
-        jq -c 'select(.payload.type == "thread_settings_applied") | .payload.thread_settings | {model, effort: .reasoning_effort}' "$file"
-    done | sort -u > "$prefix.threads.jsonl"
+    threads=$(jq -nRc --arg t "$thread" '[inputs | fromjson? | {f: input_filename, v: .}] | group_by(.f)
+      | map(select(any(.[]; .v.type == "session_meta" and (.v.payload.id == $t or .v.payload.parent_thread_id == $t)))
+        | .[].v | select(.payload.type == "thread_settings_applied") | .payload.thread_settings | {model, effort: .reasoning_effort}) | unique' "$dir"/rollout-*.jsonl) || { threads='[]'; sf_lost "$prefix.session.json"; }
   elif [ "$status" -eq 0 ]; then
     sf_note "$prefix" "no session record for thread ${thread:-unknown}"
     status=1
   fi
   write_session "$prefix" "$thread" "$model" "$effort"
-  if [ -s "$prefix.threads.jsonl" ]; then
-    jq --slurpfile t "$prefix.threads.jsonl" '.threads = $t' "$prefix.session.json" > "$prefix.session.json.tmp" && mv "$prefix.session.json.tmp" "$prefix.session.json"
+  if [ "$threads" != '[]' ]; then
+    if merged=$(jq -c --argjson t "$threads" '.threads = $t' "$prefix.session.json" 2> /dev/null); then sf_put "$prefix.session.json" "$merged"; else sf_lost "$prefix.session.json"; fi
   fi
-  rm -f "$prefix.threads.jsonl"
   sf_finish "$prefix" "$status" codex review
 }
 
@@ -145,10 +138,23 @@ case $verb in
     shift 2
     "$bin" login status > /dev/null 2>&1 || sf_check_fail codex "$role" "The codex CLI is not signed in." "Run: codex login"
     if [ "$role" = sub ]; then
-      flags=" $* "
-      case $flags in *' --dangerously-bypass-approvals-and-sandbox '*) flags="$flags sandbox_mode= approval_policy=" ;; esac
-      case $flags in *' -s '*|*' --sandbox '*|*' --sandbox='*|*' sandbox_mode='*) ;; *) flags='' ;; esac
-      case $flags in *' approval_policy='*) ;; *) sf_check_fail codex sub "The flags of the sub session do not set sandbox_mode and approval_policy." "Add -c sandbox_mode=\"<mode>\" -c approval_policy=\"<policy>\" to sub_session.flags.codex." ;; esac
+      sandbox='' approval='' prev=''
+      for a in "$@"; do
+        if [ "$prev" = -c ] || [ "$prev" = --config ]; then
+          case $a in
+            sandbox_mode=*) sandbox=$(printf '%s' "${a#*=}" | tr -d '"') ;;
+            approval_policy=*) approval=$(printf '%s' "${a#*=}" | tr -d '"') ;;
+          esac
+        fi
+        case $a in
+          --dangerously-bypass-approvals-and-sandbox) sandbox=danger-full-access approval=never ;;
+          -s|--sandbox|--sandbox=*) sf_check_fail codex sub "codex exec resume does not take $a, so send fails." "Give the sandbox as -c sandbox_mode=\"<mode>\" in sub_session.flags.codex." ;;
+        esac
+        prev=$a
+      done
+      case $sandbox in read-only|workspace-write|danger-full-access) ;; *) sandbox='' ;; esac
+      case $approval in untrusted|on-failure|on-request|never) ;; *) approval='' ;; esac
+      { [ -n "$sandbox" ] && [ -n "$approval" ]; } || sf_check_fail codex sub "The flags of the sub session set no valid sandbox_mode and approval_policy." "Add -c sandbox_mode=\"<mode>\" -c approval_policy=\"<policy>\" to sub_session.flags.codex."
     fi
     [ -f "$rules" ] || sf_check_fail codex "$role" "The rules file $rules does not exist." "Set rules.file to a file at the root of the worktree."
     dir=$(cd "$(dirname "$rules")" && pwd -P)

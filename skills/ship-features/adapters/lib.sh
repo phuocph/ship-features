@@ -1,5 +1,6 @@
 #!/bin/sh
 
+unset CDPATH
 sf_failed=''
 
 sf_usage() {
@@ -39,21 +40,30 @@ sf_alive() {
   [ -n "${1:-}" ] && [ "${2:--}" != - ] && [ "$(sf_start_of "$1")" = "$2" ]
 }
 
+sf_lost() {
+  case "
+$sf_failed" in *"
+$1
+"*) ;; *) sf_failed="$sf_failed$1
+" ;; esac
+}
+
 sf_put() {
   [ ! -d "$1" ] && { printf '%s\n' "$2" > "$1.tmp" && mv "$1.tmp" "$1"; } 2> /dev/null && return 0
   rm -f "$1.tmp" 2> /dev/null
-  sf_failed="$sf_failed $1"
+  sf_lost "$1"
   return 1
 }
 
 sf_note() {
-  printf '%s\n' "$2" >> "$1.errors" 2> /dev/null || sf_failed="$sf_failed $1.errors"
+  [ -z "$2" ] && return 0
+  { printf '%s\n' "$2" >> "$1.errors"; } 2> /dev/null || sf_lost "$1.errors"
 }
 
 sf_begin() {
-  mkdir -p "$(dirname "$1")" 2> /dev/null || sf_failed="$sf_failed $(dirname "$1")"
+  mkdir -p "$(dirname "$1")" 2> /dev/null || sf_lost "$(dirname "$1")"
   for _ext in errors log events.jsonl; do
-    : > "$1.$_ext" 2> /dev/null || sf_failed="$sf_failed $1.$_ext"
+    { printf '' > "$1.$_ext"; } 2> /dev/null || sf_lost "$1.$_ext"
   done
 }
 
@@ -63,7 +73,15 @@ sf_run() {
   _dir=$3
   shift 3
   [ -z "$sf_failed" ] || return 70
-  (cd "$_dir" && exec "$@") < "$_input" > "$_prefix.events.jsonl" 2> "$_prefix.log" &
+  (
+    _i=0
+    until [ -f "$_prefix.pid" ] && [ -s "$_prefix.pid" ]; do
+      [ "$_i" -lt 30 ] || exit 70
+      sleep 1
+      _i=$((_i + 1))
+    done
+    cd "$_dir" && exec "$@"
+  ) < "$_input" > "$_prefix.events.jsonl" 2> "$_prefix.log" &
   _child=$!
   if ! sf_put "$_prefix.pid" "$_child $(sf_start_of "$_child") $$ $(sf_start_of $$)"; then
     kill "$_child" 2> /dev/null
@@ -99,29 +117,28 @@ sf_requested() {
 }
 
 sf_review_publish() {
-  if [ -s "$1.review.json.tmp" ] && jq -e -f "${here:?}/../schemas/review.jq" "$1.review.json.tmp" > /dev/null 2>&1; then
-    mv "$1.review.json.tmp" "$1.review.json" 2> /dev/null || sf_failed="$sf_failed $1.review.json"
+  if [ -n "$3" ] && printf '%s\n' "$3" | jq -e -f "${here:?}/../schemas/review.jq" > /dev/null 2>&1; then
+    sf_put "$1.review.json" "$3"
     return 0
   fi
-  if [ -s "$1.review.json.tmp" ]; then
-    sf_note "$1" "the review result breaks review.schema.json: $(head -c 400 "$1.review.json.tmp")"
+  if [ -n "$3" ]; then
+    sf_note "$1" "the review result breaks review.schema.json: $(printf '%s' "$3" | head -c 400)"
   elif [ "$2" -eq 0 ]; then
     sf_note "$1" "no review result"
   fi
-  rm -f "$1.review.json.tmp"
   return 1
 }
 
 sf_finish() {
   _prefix=$1
   _status=$2
-  [ -z "$sf_failed" ] || { sf_note "$_prefix" "adapter: cannot write$sf_failed"; _status=70; }
+  [ -z "$sf_failed" ] || { sf_note "$_prefix" "adapter: cannot write $(printf '%s' "$sf_failed" | tr '\n' ' ')"; _status=70; }
   _errors=$(grep -c . "$_prefix.errors" 2> /dev/null)
   _session=$(jq -c . "$_prefix.session.json" 2> /dev/null)
   _result() {
     jq -nc --arg v "$4" --arg a "$3" --argjson x "$_status" --argjson l "$(sf_limit "$_prefix")" --argjson n "${_errors:-0}" \
       --arg p "$_prefix" --argjson s "${_session:-null}" --arg f "$sf_failed" '
-      {verb: $v, agent: $a, exit: $x, limit: $l, errors: $n, out_prefix: $p, session: $s, failed: ($f | split(" ") | map(select(. != "")))}'
+      {verb: $v, agent: $a, exit: $x, limit: $l, errors: $n, out_prefix: $p, session: $s, failed: ($f | split("\n") | map(select(. != "")))}'
   }
   sf_put "$_prefix.result.json" "$(_result "$@")" || _status=70
   sf_put "$_prefix.exit" "$_status" || _status=70
@@ -137,7 +154,9 @@ sf_fail_early() {
 
 sf_stop() {
   _prefix=$1
-  : > "$_prefix.stop" 2> /dev/null || { jq -nc --arg p "$_prefix" '{result: "error", out_prefix: $p, problem: "cannot write the stop file"}'; return 70; }
+  _grace=${SHIP_FEATURES_STOP_GRACE:-30}
+  mkdir -p "$(dirname "$_prefix")" 2> /dev/null
+  { printf '' > "$_prefix.stop"; } 2> /dev/null || { jq -nc --arg p "$_prefix" '{result: "error", out_prefix: $p, problem: "cannot write the stop file"}'; return 70; }
   _i=0
   while [ ! -s "$_prefix.pid" ] && [ ! -e "$_prefix.exit" ] && [ "$_i" -lt 120 ]; do sleep 1; _i=$((_i + 1)); done
   if [ ! -s "$_prefix.pid" ] && [ ! -e "$_prefix.exit" ]; then
@@ -152,7 +171,7 @@ sf_stop() {
   fi
   kill "$_pid" 2> /dev/null
   _i=0
-  while sf_alive "$_pid" "$_start" && [ "$_i" -lt 30 ]; do sleep 1; _i=$((_i + 1)); done
+  while sf_alive "$_pid" "$_start" && [ "$_i" -lt "$_grace" ]; do sleep 1; _i=$((_i + 1)); done
   sf_alive "$_pid" "$_start" && kill -9 "$_pid" 2> /dev/null && sleep 1
   if sf_alive "$_pid" "$_start"; then
     jq -nc --arg p "$_prefix" '{result: "error", out_prefix: $p, problem: "The agent still runs after KILL."}'

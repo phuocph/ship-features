@@ -29,6 +29,18 @@ p="$tmp/run/t2"
 echo 1 > "$p.exit"
 sh "$wait_sh" "$p" "$now" 1 0 > "$tmp/out"
 expect $? 0 "$tmp/out" "done" "an exit file of 1"
+[ "$(jq -r .exit "$tmp/out")" = 1 ] || fail "done does not carry the exit status 1: $(cat "$tmp/out")"
+
+for bad in directory empty word; do
+  p="$tmp/run/t2-$bad"
+  case $bad in directory) mkdir "$p.exit" ;; empty) printf '' > "$p.exit" ;; word) echo x > "$p.exit" ;; esac
+  printf '%s %s\n' "$dead_line" "$dead_line" > "$p.pid"
+  sh "$wait_sh" "$p" "$now" 5 0 > "$tmp/out"
+  expect $? 2 "$tmp/out" dead "an exit file that is a $bad"
+done
+
+(cd "$root" && CDPATH="$root" sh skills/ship-features/scripts/wait.sh "$tmp/run/t2" "$now" 1 0 > "$tmp/out")
+expect $? 0 "$tmp/out" "done" "a relative script path with CDPATH"
 
 p="$tmp/run/t3"
 echo 143 > "$p.exit"
@@ -94,6 +106,12 @@ expect $? 1 "$tmp/out" timeout "an out file changed"
 find "$tmp/run" -exec touch -t 202001010000 {} +
 sh "$wait_sh" "$p" "$old" 1 1 > "$tmp/out"
 expect $? 2 "$tmp/out" stalled "no worktree argument"
+p="$tmp/run/t[1]"
+printf '%s\n' "$live_line" > "$p.pid"
+touch -t 202001010000 "$p.pid"
+echo line >> "$p.log"
+sh "$wait_sh" "$p" "$old" 1 1 > "$tmp/out"
+expect $? 1 "$tmp/out" timeout "an out file of a prefix with brackets changed"
 
 start=$(date +%s)
 sh "$wait_sh" "$tmp/run/never" "$start" 2 0 > "$tmp/out"
@@ -111,4 +129,5 @@ usage_error "$p" x 1 0
 usage_error "$p" "$now" 1
 usage_error "$p" "$now" 1 0 "$tmp/no-such-dir"
 usage_error "$p" "$now" 1 0 "$tmp/wt" extra
+usage_error "$p" "$now" 08 0
 exit 0

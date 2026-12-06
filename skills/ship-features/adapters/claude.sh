@@ -3,7 +3,7 @@ set -u
 
 usage='usage: claude.sh check <role> <rules file> [flags] | self | start <worktree> <prompt file> <model> <effort> <out prefix> [flags] | send <session id> <worktree> <message file> <out prefix> [flags] | review <worktree> <base ref> <model> <effort> <out prefix> <rules file> <rules heading> [flags] | stop <out prefix>'
 
-here=$(cd "$(dirname "$0")" && pwd)
+here=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd) || exit 70
 . "$here/lib.sh"
 
 claude_bin=${SHIP_FEATURES_CLAUDE:-claude}
@@ -17,10 +17,10 @@ transcript_value() {
 }
 
 collect_errors() {
-  jq -rR 'fromjson? | select(.type == "result" and .is_error == true) | (.result // .subtype // "error result")' "$1.events.jsonl" 2> /dev/null | grep -v '^$' >> "$1.errors"
+  sf_note "$1" "$(jq -rR 'fromjson? | select(.type == "result" and .is_error == true) | (.result // .subtype // "error result")' "$1.events.jsonl" 2> /dev/null | grep -v '^$')"
   if [ "$2" -ne 0 ]; then
-    grep -v '^$' "$1.log" >> "$1.errors"
-    [ -s "$1.errors" ] || printf 'claude exited with status %s\n' "$2" >> "$1.errors"
+    sf_note "$1" "$(grep -v '^$' "$1.log")"
+    grep -q . "$1.errors" 2> /dev/null || sf_note "$1" "claude exited with status $2"
   fi
 }
 
@@ -55,10 +55,10 @@ turn() {
   collect_errors "$prefix" "$status"
   write_session "$prefix" "$session" "$model" "$effort"
   if [ "$verb" = review ]; then
-    jq -cR 'fromjson? | select(.type == "result") | (.structured_output // (.result | fromjson?) // empty)' "$prefix.events.jsonl" 2> /dev/null | tail -n 1 |
-      jq 'select((.verdict == "correct" or .verdict == "incorrect") and (.findings | type == "array"))
-        | {verdict, explanation: (.explanation // ""), findings: [.findings[] | {title: (.title // ""), body: (.body // ""), priority: (if (.priority | type) == "number" then .priority else null end), file: (.file // ""), start_line: (.start_line // 1), end_line: (.end_line // .start_line // 1)}]}' > "$prefix.review.json.tmp" 2> /dev/null
-    sf_review_publish "$prefix" "$status" || [ "$status" -ne 0 ] || status=1
+    review=$(jq -cR 'fromjson? | select(.type == "result") | (.structured_output // (.result | fromjson?) // empty)' "$prefix.events.jsonl" 2> /dev/null | tail -n 1 |
+      jq -c 'select((.verdict == "correct" or .verdict == "incorrect") and (.findings | type == "array"))
+        | {verdict, explanation: (.explanation // ""), findings: [.findings[] | {title: (.title // ""), body: (.body // ""), priority: (if (.priority | type) == "number" then .priority else null end), file: (.file // ""), start_line: (.start_line // 1), end_line: (.end_line // .start_line // 1)}]}' 2> /dev/null)
+    sf_review_publish "$prefix" "$status" "$review" || [ "$status" -ne 0 ] || status=1
   fi
   sf_finish "$prefix" "$status" claude "$verb"
 }
@@ -75,9 +75,15 @@ case $verb in
     shift 2
     command -v "$claude_bin" > /dev/null || sf_check_fail claude "$role" "The claude CLI is not on PATH." "Install Claude Code, or set SHIP_FEATURES_CLAUDE to its path."
     if [ "$role" = sub ]; then
-      case " $* " in
-        *' --permission-mode '*|*' --permission-mode='*|*' --dangerously-skip-permissions '*) ;;
-        *) sf_check_fail claude sub "The flags of the sub session do not set its permissions." "Add --permission-mode <mode> or --dangerously-skip-permissions to sub_session.flags.claude." ;;
+      mode='' prev=''
+      for a in "$@"; do
+        [ "$prev" = --permission-mode ] && mode=$a
+        case $a in --permission-mode=*) mode=${a#*=} ;; --dangerously-skip-permissions) mode=bypassPermissions ;; esac
+        prev=$a
+      done
+      case $mode in
+        acceptEdits|auto|bypassPermissions|dontAsk|manual|plan) ;;
+        *) sf_check_fail claude sub "The flags of the sub session set no valid permission mode." "Add --permission-mode <mode> or --dangerously-skip-permissions to sub_session.flags.claude." ;;
       esac
     fi
     [ -f "$rules" ] || sf_check_fail claude "$role" "The rules file $rules does not exist." "Set rules.file to a file at the root of the worktree."
@@ -107,15 +113,16 @@ case $verb in
     shift 7
     [ $# -eq 0 ] && set -- --permission-mode dontAsk --allowedTools 'Read,Grep,Glob,Bash(git diff:*),Bash(git log:*),Bash(git show:*),Bash(git merge-base:*),Bash(git status:*)'
     history=${SHIP_FEATURES_REVIEW_HISTORY:-tmp/review}
-    if ! mkdir -p "$(dirname "$prefix")" || ! {
+    prompt=$(
       printf 'You review one change. Follow these four orders.\n'
       printf '1. Review the diff of HEAD against its merge base with %s: run git diff %s...HEAD. Read other files only to confirm a finding.\n' "$base" "$base"
       printf '2. Apply the section "%s" of %s. Read that section before the diff.\n' "$heading" "$rules"
       printf '3. Read each file in %s when the directory exists. These are the comments of the earlier review rounds.\n' "$history"
       printf '4. Change no file, and run no command that writes.\n'
       printf 'Give the verdict "correct" when the diff adds no defect, else "incorrect". Each finding has a title that starts with its tag [P0] to [P3], a body that names the input that gives the wrong result, the priority as an integer from 0 to 3, the file path from the repository root, and the first and last line.\n'
-    } > "$prefix.prompt"; then
-      sf_begin "$prefix"
+    )
+    sf_begin "$prefix"
+    if ! sf_put "$prefix.prompt" "$prompt"; then
       sf_fail_early "$prefix" claude review "cannot write $prefix.prompt" "" "$model" "$effort"
     fi
     turn review "$(sf_uuid)" "$worktree" "$prefix.prompt" "$prefix" "$model" "$effort" --json-schema "$(cat "$schema")" "$@"

@@ -3,13 +3,13 @@ set -u
 
 usage='usage: wait.sh <out prefix> <started at> <limit seconds> <stall minutes> [<worktree>]'
 
-here=$(cd "$(dirname "$0")" && pwd)
+here=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd) || exit 70
 . "$here/../adapters/lib.sh"
 
 [ $# -eq 4 ] || [ $# -eq 5 ] || sf_usage "$usage"
 prefix=$1 started=$2 limit=$3 stall=$4 worktree=${5:-}
 for n in "$started" "$limit" "$stall"; do
-  case $n in ''|*[!0-9]*) sf_usage "$usage" ;; esac
+  case $n in ''|*[!0-9]*|0?*) sf_usage "$usage" ;; esac
   [ "${#n}" -le 10 ] || sf_usage "$usage"
 done
 [ -z "$worktree" ] || [ -d "$worktree" ] || sf_usage "$usage"
@@ -28,22 +28,26 @@ live() {
   sf_alive "$_agent" "$_agent_start" || sf_alive "${_adapter:-}" "${_adapter_start:-}"
 }
 
+status() {
+  x=$(cat "$prefix.exit" 2> /dev/null) || return 1
+  case $x in ''|*[!0-9]*) return 1 ;; esac
+}
+
 active() {
-  find "$(dirname "$prefix")" -name "$(basename "$prefix").*" -mmin "-$stall" 2> /dev/null | grep -q . && return 0
+  find "$prefix.log" "$prefix.events.jsonl" "$prefix.errors" "$prefix.pid" -prune -mmin "-$stall" 2> /dev/null | grep -q . && return 0
   [ -n "$worktree" ] && find "$worktree" -mmin "-$stall" 2> /dev/null | head -n 1 | grep -q .
 }
 
 while :; do
-  if [ -e "$prefix.exit" ]; then
-    x=$(cat "$prefix.exit" 2> /dev/null)
+  if status; then
     [ "$x" = 143 ] && report stopped 0 "$x"
     report "done" 0 "$x"
   fi
   now=$(date +%s)
   if [ -s "$prefix.pid" ]; then
-    live || { [ -e "$prefix.exit" ] && continue; report dead 2; }
+    live || { status && continue; report dead 2; }
   elif [ $((now - started)) -ge "$grace" ]; then
-    [ -e "$prefix.exit" ] && continue
+    status && continue
     report not_started 2
   fi
   if [ "$stall" -gt 0 ] && [ $((now - started)) -ge $((stall * 60)) ] && [ "$now" -ge "$next_stall" ]; then

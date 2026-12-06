@@ -14,12 +14,12 @@ Each verb prints one JSON object on its last line and uses its exit status.
 
 | Verb | Arguments | Result |
 |---|---|---|
-| `check` | `<role> <rules file> [flags]` | `role` is `sub` or `review`. Exit 0 with `ok: true` when the CLI exists, is signed in and can load the rules file whole. For the role `sub`, the flags must set the permissions of the agent: `--permission-mode` or `--dangerously-skip-permissions` for `claude`, a sandbox (`-c sandbox_mode=...`, `-s` or `--sandbox`) and `-c approval_policy=...` for `codex`, or `--dangerously-bypass-approvals-and-sandbox`. The rules file is the file at the root of the worktree that the agent runs in. Each other case: exit 1 with `problem` and `fix`, both for the user |
+| `check` | `<role> <rules file> [flags]` | `role` is `sub` or `review`. Exit 0 with `ok: true` when the CLI exists, is signed in and can load the rules file whole. For the role `sub`, the flags must set the permissions of the agent, read one argument at a time. For `claude`, `--permission-mode <mode>` or `--permission-mode=<mode>` with a mode of `claude --help`, or `--dangerously-skip-permissions`. For `codex`, `-c sandbox_mode=<mode>` with `read-only`, `workspace-write` or `danger-full-access`, and `-c approval_policy=<policy>` with `untrusted`, `on-failure`, `on-request` or `never`, or `--dangerously-bypass-approvals-and-sandbox`. `-s` and `--sandbox` fail the check, because `codex exec resume` does not take them. The rules file is the file at the root of the worktree that the agent runs in. Each other case: exit 1 with `problem` and `fix`, both for the user |
 | `self` | none | `agent`, `session_id`, `model`, `effort` and `source` of the session that runs the command. Exit 1 when the environment is not a session of this agent. A value that the agent does not expose is null |
 | `start` | `<worktree> <prompt file> <model> <effort> <out prefix> [flags]` | Runs the first turn of a new sub session in the worktree, with the prompt file on standard input. Returns when the turn ends |
 | `send` | `<session id> <worktree> <message file> <out prefix> [flags]` | Runs one more turn of the session, with the message file on standard input |
 | `review` | `<worktree> <base ref> <model> <effort> <out prefix> <rules file> <rules heading> [flags]` | Runs one review of `HEAD` against the merge base with the base ref, in a new session |
-| `stop` | `<out prefix>` | Writes `<out prefix>.stop`, then sends TERM to the agent of `<out prefix>.pid`, and KILL after 30 seconds. When `.pid` is missing, it waits up to 120 seconds for it. `stopped` when it ended the agent, `ended` when the agent was not alive, `absent` (exit 1) when no `.pid` came. It writes no `.exit` |
+| `stop` | `<out prefix>` | Creates the directory of the out prefix when it is missing and writes `<out prefix>.stop`, then sends TERM to the agent of `<out prefix>.pid`, and KILL after `SHIP_FEATURES_STOP_GRACE` seconds, default 30. When `.pid` is missing, it waits up to 120 seconds for it. `stopped` when it ended the agent, `ended` when the agent was not alive, `absent` (exit 1) when no `.pid` came. It writes no `.exit` |
 
 - Each path can be relative to the directory of the call. The adapter makes it absolute before it changes into the worktree.
 - The adapter takes no claim and holds no session. The orchestrator gives each call a new out prefix from the counters of the ledger, and it sends a turn to a session only after the last turn of that session gave `done`, `stopped` or `dead` from `wait.sh`.
@@ -34,16 +34,16 @@ A verb that runs an agent writes these files. The directory of the out prefix is
 
 | File | Content |
 |---|---|
-| `<out prefix>.pid` | Atomic, written right after the agent starts: `<agent pid> <agent start> <adapter pid> <adapter start>`. A start is `ps -o lstart=` with `_` for each space, so a reader knows a process by its pid and its start. `wait.sh` counts the turn as live while the agent or the adapter shell is alive, and `stop` signals only the agent. A failed write stops the agent, and the exit is 70 |
+| `<out prefix>.pid` | Atomic: `<agent pid> <agent start> <adapter pid> <adapter start>`. A start is `ps -o lstart=` with `_` for each space, so a reader knows a process by its pid and its start. The child process waits until this file exists before it starts the agent, and gives up after 30 seconds. So no agent runs without its pid file. `wait.sh` counts the turn as live while the agent or the adapter shell is alive, and `stop` signals only the agent. A failed write stops the child, and the exit is 70 |
 | `<out prefix>.log` | The standard error of the agent. Created empty before the agent starts |
 | `<out prefix>.events.jsonl` | The standard output of the agent. Created empty before the agent starts |
 | `<out prefix>.session.json` | Atomic. `agent`, `session_id`, `model`, `effort`, `source` and `requested`. `model` and `effort` are the values that the agent reports, not the values of the call. `source.model` and `source.effort` say where each value came from. A value that the agent does not report is null. `codex.sh` adds `threads`, one model and effort for each thread of a review |
-| `<out prefix>.errors` | One line for each error of the agent. Empty after a clean run |
-| `<out prefix>.review.json` | `review` only, and only when the result passes [review.jq](../schemas/review.jq), the check of [review.schema.json](../schemas/review.schema.json). An invalid result writes a line to `.errors` and no `review.json`, and the exit is not 0 |
+| `<out prefix>.errors` | One line for each error of the agent. Empty after a clean run. A failed write of a line gives the exit 70 |
+| `<out prefix>.review.json` | `review` only, and only when the result passes [review.jq](../schemas/review.jq), the check of [review.schema.json](../schemas/review.schema.json). An invalid result writes a line to `.errors` and no `review.json`, and the exit is not 0. A failed write of a valid result, also to a directory at the path, gives the exit 70 |
 | `<out prefix>.result.json` | Atomic. The result object, written before `.exit` |
 | `<out prefix>.exit` | Atomic. The exit status of the agent, 143 when `stop` ended it, or 70 when the adapter could not write a file of this table. Only the adapter writes it, and it writes it last |
 
-The result object has `verb`, `agent`, `exit`, `limit`, `errors` (the line count of `.errors`), `out_prefix`, `session` and `failed`, the list of files that the adapter could not write. `limit` is true when `.log` or `.errors` shows a usage limit or a rate limit. The adapter prints the result after it wrote `.exit`. When the write of `.exit` fails, the printed result has the exit 70 and names `.exit` in `failed`.
+The result object has `verb`, `agent`, `exit`, `limit`, `errors` (the line count of `.errors`), `out_prefix`, `session` and `failed`, the list of files that the adapter could not write, one path for each item. `limit` is true when `.log` or `.errors` shows a usage limit or a rate limit. The adapter prints the result after it wrote `.exit`. When the write of `.exit` fails, the printed result has the exit 70 and names `.exit` in `failed`.
 
 When `.exit` exists, each other file of the verb exists. [wait.sh](../scripts/wait.sh) reads these files and gives `done`, `stopped`, `dead`, `not_started`, `stalled` or `timeout`. `dead` means that the agent and the adapter shell ended without `.exit`.
 
@@ -74,7 +74,7 @@ Each adapter removes the session variables of a parent agent session (`CLAUDECOD
 - A sub session that commits needs `-c sandbox_mode="danger-full-access"`. The `workspace-write` sandbox keeps each `.git` path read-only. See `docs/spikes.md` of the plugin repository.
 - `review` runs `codex exec review --base <base ref> -c project_doc_max_bytes=<budget> --json`. The budget is `SHIP_FEATURES_CODEX_DOC_BYTES`, default 65536. A Codex review reads its rules from `AGENTS.md` of the worktree and takes no prompt, so `<rules heading>` has no effect, and `check review` fails for another rules file. `check` of each role fails when `AGENTS.md` at the root of the worktree is over the budget, or when `AGENTS.override.md` exists. The default flags are `-c sandbox_mode="read-only"`.
 - The verdict is in the session record `$CODEX_HOME/sessions/<y>/<m>/<d>/rollout-*-<thread_id>.jsonl`, in the item with `payload.item.type == "ExitedReviewMode"`. `--output-schema` has no effect on a review. The adapter maps `overall_correctness` to `verdict` and `code_location` to `file`, `start_line` and `end_line` without the worktree prefix.
-- `model` and `effort` of `session.json` come from the last `thread_settings_applied` event of the session record.
+- `model` and `effort` of `session.json` come from the last `thread_settings_applied` event of the session record. For a review, `threads` has the settings of each record in the directory of that record whose `session_meta` names the thread or has it as `parent_thread_id`. A record that the adapter cannot read gives the exit 70.
 - `self` reads `CODEX_THREAD_ID`.
 
 **`claude.sh`**
@@ -87,7 +87,7 @@ Each adapter removes the session variables of a parent agent session (`CLAUDECOD
 
 **`fake.sh`**
 
-`SHIP_FEATURES_FAKE_CASE` selects the case: `approve` (the default), `findings`, `fail`, `limit`, `hang` or `invalid`, which gives a review result that breaks the schema. The agent of `fake.sh` is `fake.sh agent`. It reads standard input and prints it in `input` of its event. When the input is "Write the word ok to the file `<name>` and stop.", it writes `ok` to that file in the worktree, as the probe of preflight asks. `self` passes only when `SHIP_FEATURES_FAKE_SELF` has a session id. A default model or effort is reported as `fake-model` or `fake-effort`. `check` takes no flags into account.
+`SHIP_FEATURES_FAKE_CASE` selects the case: `approve` (the default), `findings`, `fail`, `limit`, `hang`, `deaf`, an agent that ignores TERM, or `invalid`, which gives a review result that breaks the schema. The agent of `fake.sh` is `fake.sh agent`. It reads standard input and prints it in `input` of its event. When the input is "Write the word ok to the file `<name>` and stop.", it writes `ok` to that file in the worktree, as the probe of preflight asks. `self` passes only when `SHIP_FEATURES_FAKE_SELF` has a session id. A default model or effort is reported as `fake-model` or `fake-effort`. `check` takes no flags into account.
 
 ## Permission flags
 

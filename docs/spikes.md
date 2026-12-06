@@ -108,55 +108,81 @@ The first review of the pull request found more races of the files: a release or
 
 ## Mutation checks (version 2)
 
-Each row is one change to a scratch copy of `wait.sh` or of an adapter. W rows run `tests/wait_test.sh`. A rows run `tests/adapter_contract_test.sh`. Each of the 39 mutations makes its test fail. The last column names the first case that fails.
+Each row is one change to a scratch copy of `wait.sh` or of an adapter. W rows run `tests/wait_test.sh`. A and R rows run `tests/adapter_contract_test.sh`, except R1 to R5, which run `tests/wait_test.sh`. The R rows are the fixes of review round 1. Each of the 64 mutations makes its test fail on macOS, and R25 in `ubuntu:26.04`. The last column names the first case that fails.
 
-| # | Mutation | First failing case |
-|---|---|---|
-| W1 | wait.sh never reports `done` | an exit file of 0 |
-| W2 | an exit of 143 is not `stopped` | an exit file of 143 |
-| W3 | wait.sh never reports `dead` | an agent and an adapter that both ended |
-| W4 | a live adapter shell does not count as live | a live adapter after its agent ended |
-| W5 | a live agent does not count as live | a live agent after its adapter shell died |
-| W6 | `sf_alive` ignores the start time | a pid whose start time is of another process |
-| W7 | wait.sh never reports `not_started` | no pid file 121 seconds after the start |
-| W8 | `not_started` comes before the grace ends | an exit file of 0 (see the note) |
-| W9 | wait.sh never reports `stalled` | no change in the worktree and the out files |
-| W10 | the stall check ignores the worktree | a file of the worktree changed |
-| W11 | the stall check ignores the out files | an out file changed |
-| W12 | stall minutes 0 still checks | an exit file of 0 (see the note) |
-| W13 | a turn younger than the stall minutes can stall | a turn younger than the stall minutes |
-| W14 | the limit ends 10 seconds late | a turn younger than the stall minutes (see the note) |
-| W15 | a missing worktree is not a usage error | the usage error cases |
-| A1 | `sf_run` gives the agent no input | start did not give the agent the prompt file |
-| A2 | codex start and send give no input | codex start did not give the agent the prompt file |
-| A3 | claude start and send give no input | claude start did not give the agent the prompt file |
-| A4 | claude send names another session | claude send did not name the session |
-| A5 | codex send names no session | codex send did not name the session |
-| A6 | stop sends no signal | stop |
-| A7 | stop does not wait for the pid file | stop before the pid file |
-| A8 | the exit status of the agent is lost | start fail |
-| A9 | the pid file names the adapter shell only | the pid file names the adapter shell, not the agent |
-| A10 | a failed write is not recorded | a failed write of session.json |
-| A11 | a failed pid write leaves the agent running | a failed write of the pid file |
-| A12 | a failed write of result.json keeps the exit status | a failed write of result.json |
-| A13 | a failed write of the exit file keeps the exit status | a failed write of exit |
-| A14 | the fake agent does not write the file of the prompt | the agent did not write the file that the prompt names |
-| A15 | the agent keeps the session variables of the parent | child sees the session variables of the parent |
-| A16 | claude `check sub` takes any flags | claude check sub without a permission flag |
-| A17 | codex `check sub` needs no approval policy | codex check sub without `approval_policy` |
-| A18 | codex `check review` takes any rules file | codex check review of `docs/AGENTS.md` |
-| A19 | codex `check` has no byte budget | codex check with an AGENTS.md larger than the budget |
-| A20 | codex `check` ignores `AGENTS.override.md` | codex check review with an override file |
-| A21 | an invalid review is published | a review with an invalid result |
-| A22 | a usage limit is never found | start limit |
-| A23 | send does not keep the requested model | send keeps the session and its model |
-| A24 | the agent runs outside the worktree | the agent did not run in the worktree |
+| # | File | Mutation | First failing case |
+|---|---|---|---|
+| W1 | `wait.sh` | Done is never reported | an exit file of 0 |
+| W2 | `wait.sh` | Exit 143 is not stopped | an exit file of 143 |
+| W3 | `wait.sh` | Dead is never reported | an exit file that is a directory |
+| W4 | `wait.sh` | A live adapter shell does not count | a live adapter after its agent ended |
+| W5 | `wait.sh` | A live agent does not count | a live agent after its adapter shell died |
+| W6 | `lib.sh` | The start time is ignored | a pid whose start time is of another process |
+| W7 | `wait.sh` | Not_started is never reported | no pid file 121 seconds after the start |
+| W8 | `wait.sh` | Not_started without the grace | an exit file of 0 |
+| W9 | `wait.sh` | Stalled is never reported | no change in the worktree and the out files |
+| W10 | `wait.sh` | The stall check ignores the worktree | a file of the worktree changed |
+| W11 | `wait.sh` | The stall check ignores the out files | an out file changed |
+| W12 | `wait.sh` | Stall minutes 0 still checks | an exit file of 0 |
+| W13 | `wait.sh` | A young turn can stall | a turn younger than the stall minutes |
+| W14 | `wait.sh` | The limit is late | a turn younger than the stall minutes |
+| W15 | `wait.sh` | A missing worktree is not a usage error | the usage error of a missing worktree |
+| A1 | `lib.sh` | Sf_run gives the agent no input | start did not give the agent the prompt file |
+| A2 | `codex.sh` | Codex start and send give no input | codex start did not give the agent the prompt file |
+| A3 | `claude.sh` | Claude start and send give no input | claude start did not give the agent the prompt file |
+| A4 | `claude.sh` | Claude send names another session | claude send did not resume the session |
+| A5 | `codex.sh` | Codex send names no session | codex send did not resume the session |
+| A6 | `lib.sh` | Stop sends no signal | stop |
+| A7 | `lib.sh` | Stop does not wait for the pid file | stop before the pid file |
+| A8 | `lib.sh` | The exit status of the agent is lost | start fail exit 0 |
+| A9 | `lib.sh` | The pid file names the adapter shell | the pid file names the adapter shell, not the agent |
+| A10 | `lib.sh` | A failed write is not recorded | a failed write of session.json |
+| A11 | `lib.sh` | A failed pid write does not kill the child | a failed write of the pid file left the adapter running |
+| A12 | `lib.sh` | A failed result write keeps the exit | a failed write of result.json |
+| A13 | `lib.sh` | A failed exit write keeps the exit | a failed write of exit |
+| A14 | `fake.sh` | Fake ignores the file of the prompt | the agent did not write the file that the prompt names |
+| A15 | `fake.sh` | The child keeps the parent session | child sees the session variables of the parent |
+| A16 | `claude.sh` | Claude check sub takes any mode | claude check sub AGENTS.md --model haiku |
+| A17 | `codex.sh` | Codex check sub needs no approval policy | codex check sub AGENTS.md -c sandbox_mode="workspace-write" |
+| A18 | `codex.sh` | Codex check review takes any rules file | codex check review docs/AGENTS.md |
+| A19 | `codex.sh` | Codex check has no byte budget | codex check with an AGENTS.md larger than the budget |
+| A20 | `codex.sh` | Codex check ignores AGENTS.override.md | codex check review AGENTS.md |
+| A21 | `lib.sh` | An invalid review is published | a review with an invalid result |
+| A22 | `lib.sh` | A usage limit is not found | start limit limit is not true |
+| A23 | `lib.sh` | Send does not keep the model | send keeps the session and its model |
+| A24 | `lib.sh` | The agent runs outside the worktree | the agent did not run in the worktree |
+| R1 | `wait.sh` | CDPATH changes the script directory | a relative script path with CDPATH |
+| R2 | `wait.sh` | A leading zero is not a usage error | the usage error of the limit `08` |
+| R3 | `wait.sh` | The stall check takes the prefix as a pattern | an out file of a prefix with brackets changed |
+| R4 | `wait.sh` | Any exit file is done | an exit file that is a empty |
+| R5 | `wait.sh` | Done always carries exit 0 | done does not carry the exit status 1 |
+| R6 | `lib.sh` | Failed paths split on spaces | a failed write of log under a directory with a space |
+| R7 | `claude.sh` | Claude drops a failed write of errors | claude with a failed write of errors |
+| R8 | `codex.sh` | Codex drops a failed write of errors | codex with a failed write of errors |
+| R9 | `fake.sh` | Fake drops a failed write of errors | fake with a failed write of errors |
+| R10 | `lib.sh` | Review.json moves into a directory | a failed write of review.json |
+| R11 | `codex.sh` | Codex drops unreadable thread records | codex review with an unreadable session record |
+| R12 | `lib.sh` | Stop needs the out directory | stop before the pid file |
+| R13 | `lib.sh` | Stop sends no KILL | stop of an agent that ignores TERM |
+| R14 | `lib.sh` | The agent starts before its pid file | the agent started before its pid file |
+| R15 | `lib.sh` | A failed pid write neither kills nor waits | a failed write of the pid file left the agent running |
+| R16 | `claude.sh` | Claude reads permission flags from the flat list | claude check sub AGENTS.md --permission-mode |
+| R17 | `codex.sh` | Codex takes -s as a sandbox | codex check sub AGENTS.md -s workspace-write -c approval_policy="never" |
+| R18 | `codex.sh` | Codex takes any sandbox value | codex check sub AGENTS.md -c sandbox_mode="bogus" -c approval_policy="never" |
+| R19 | `codex.sh` | Codex reads settings from the flat list | codex check sub AGENTS.md -m x sandbox_mode=danger-full-access -c approval_policy="never" |
+| R20 | `claude.sh` | Claude review publishes no verdict | claude review result: |
+| R21 | `codex.sh` | Codex review publishes no verdict | codex review result: |
+| R22 | `claude.sh` | Claude send starts a new session | claude send did not resume the session |
+| R23 | `codex.sh` | Codex send starts a new session | codex send did not resume the session |
+| R24 | `codex.sh` | Codex start names no worktree | codex start arguments |
+| R25 | `lib.sh` | `sf_begin` uses the special builtin `:` | a failed write of log (Ubuntu 26.04 only) |
 
 Notes:
 
-- W8 and W12 fail first at "an exit file of 0", because that case writes the exit file 2 seconds after the start. The cases "a new turn without a pid file" and "stall minutes 0" fail on the same mutation.
+- W3 fails first at "an exit file that is a directory". W8 and W12 fail first at "an exit file of 0", because that case writes the exit file 2 seconds after the start. The cases that name them fail on the same mutation.
 - W14 fails at "a turn younger than the stall minutes", because the later limit lets that turn reach its stall minutes.
-- No test covers the KILL path of `stop`. It needs an agent that ignores TERM for 30 seconds.
+- R25 passes on macOS, because `sh` of macOS does not exit when the redirect of `:` fails. dash exits there, so the adapter printed no result.
+- R14 and R15 use a `ps` that sleeps 2 seconds, so the adapter writes the pid file late.
 
 ## Real calls
 

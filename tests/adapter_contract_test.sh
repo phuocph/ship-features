@@ -124,21 +124,31 @@ for verb in start send review; do
   done
 done
 
-for ext in session.json pid result.json exit; do
-  w="$run_dir/slice-one/write-$ext"
+mkdir -p "$tmp/slow"
+printf '#!/bin/sh\nsleep 2\nexec %s "$@"\n' "$(command -v ps)" > "$tmp/slow/ps"
+chmod +x "$tmp/slow/ps"
+printf 'Write the word ok to the file \140early.txt\140 and stop.\n' > "$tmp/early.md"
+for ext in log session.json pid result.json exit review.json; do
+  w="$run_dir/slice one/write-$ext"
   mkdir -p "$w.$ext"
   if [ "$ext" = pid ]; then
-    SHIP_FEATURES_FAKE_CASE=hang sh "$fake" start "$wt" "$tmp/message.md" m e "$w" > "$tmp/out" 2> /dev/null &
+    PATH="$tmp/slow:$PATH" sh "$fake" start "$wt" "$tmp/early.md" m e "$w" > "$tmp/out" 2> /dev/null &
     a=$!
     pids="$pids $a"
     i=0
     while ! gone "$a" && [ "$i" -lt 10 ]; do sleep 1; i=$((i + 1)); done
-    gone "$a" || fail "a failed write of the pid file left the adapter and its agent running"
+    gone "$a" || fail "a failed write of the pid file left the adapter running"
     wait "$a"
+    status=$?
+    pgrep -f -- "$w" > /dev/null && fail "a failed write of the pid file left the agent running"
+    [ ! -e "$wt/early.txt" ] || fail "the agent started before its pid file"
+  elif [ "$ext" = review.json ]; then
+    sh "$fake" review "$wt" origin/main m e "$w" AGENTS.md '## Review guidelines' > "$tmp/out" 2> /dev/null
+    status=$?
   else
     sh "$fake" start "$wt" "$tmp/message.md" m e "$w" > "$tmp/out" 2> /dev/null
+    status=$?
   fi
-  status=$?
   [ "$status" -eq 70 ] || fail "a failed write of $ext gives exit $status, 70 expected: $(cat "$tmp/out")"
   one_json "$tmp/out" "failed write of $ext"
   jq -e --arg f "$w.$ext" '.exit == 70 and (.failed | index($f))' "$tmp/out" > /dev/null || fail "the result does not name $w.$ext: $(cat "$tmp/out")"
@@ -162,7 +172,7 @@ wait "$adapter"
 sh "$scripts/wait.sh" "$h" "$(date +%s)" 1 0 > "$tmp/out"
 expect $? 0 "$tmp/out" stopped "wait.sh after stop"
 
-h2="$run_dir/slice-one/turn-4"
+h2="$run_dir/slice-two/turn-4"
 sh "$fake" stop "$h2" > "$tmp/stop.out" & stopper=$!
 pids="$pids $stopper"
 sleep 2
@@ -173,6 +183,28 @@ wait "$stopper" || fail "stop before the pid file: $(cat "$tmp/stop.out")"
 wait "$adapter"
 [ "$(cat "$h2.exit")" = 143 ] || fail "a turn stopped before its pid file has exit $(cat "$h2.exit")"
 
+k="$run_dir/slice-one/turn-5"
+SHIP_FEATURES_FAKE_CASE=deaf sh "$fake" send "$session" "$wt" "$tmp/message.md" "$k" > /dev/null 2>&1 & adapter=$!
+pids="$pids $adapter"
+wait_for "$k.events.jsonl"
+read -r agent _ < "$k.pid"
+pids="$pids $agent"
+SHIP_FEATURES_STOP_GRACE=2 sh "$fake" stop "$k" > "$tmp/out" || fail "stop of an agent that ignores TERM: $(cat "$tmp/out")"
+[ "$(jq -r .result "$tmp/out")" = stopped ] || fail "stop of an agent that ignores TERM: $(cat "$tmp/out")"
+gone "$agent" || fail "stop left alive an agent that ignores TERM"
+wait "$adapter"
+[ "$(cat "$k.exit")" = 143 ] || fail "a killed turn has exit $(cat "$k.exit"), 143 expected"
+
+e="$run_dir/slice-one/turn-6"
+SHIP_FEATURES_FAKE_CASE=hang sh "$fake" send "$session" "$wt" "$tmp/message.md" "$e" > "$tmp/e.out" 2> /dev/null & adapter=$!
+pids="$pids $adapter"
+wait_for "$e.pid"
+rm -f "$e.errors" && mkdir "$e.errors"
+sh "$fake" stop "$e" > /dev/null
+wait "$adapter"
+expect $? 70 "$tmp/e.out" "" "fake with a failed write of errors"
+jq -e --arg f "$e.errors" '.failed | index($f)' "$tmp/e.out" > /dev/null || fail "fake result does not name $e.errors: $(cat "$tmp/e.out")"
+
 stub="$tmp/bin/agent"
 mkdir -p "$tmp/bin"
 cat > "$stub" <<'SH'
@@ -180,49 +212,89 @@ cat > "$stub" <<'SH'
 case "$1 ${2:-}" in "login status") exit 0 ;; "auth status") echo '{"loggedIn":true}'; exit 0 ;; esac
 [ "$1" = --version ] && { echo "agent 1.0"; exit 0; }
 cat > "$STUB_STDIN"
-printf '%s\n' "$*" > "$STUB_STDIN.args"
+printf '%s\n' "$@" > "$STUB_STDIN.args"
 printf '{"type":"system","subtype":"init","session_id":"s-1","model":"m-1","cwd":"%s"}\n' "$(pwd -P)"
 printf '{"type":"thread.started","thread_id":"t-1"}\n'
-printf '{"type":"result","is_error":false,"result":"ok"}\n'
+printf '{"type":"result","is_error":false,"result":"ok","structured_output":{"verdict":"incorrect","explanation":"e","findings":[{"title":"[P1] t","body":"b","priority":1,"file":"a.txt","start_line":3,"end_line":4}]}}\n'
+if [ -n "${STUB_BREAK:-}" ]; then rm -f "$STUB_BREAK"; mkdir "$STUB_BREAK"; exit 1; fi
 SH
 chmod +x "$stub"
+sessions="$tmp/codex-home/sessions/2026/12/06"
+mkdir -p "$sessions"
+{
+  echo '{"type":"session_meta","payload":{"id":"t-1"}}'
+  echo '{"payload":{"type":"thread_settings_applied","thread_settings":{"model":"gpt-a","reasoning_effort":"high"}}}'
+  jq -nc --arg f "$wt/a.txt" '{payload: {item: {type: "ExitedReviewMode", review_output: {overall_correctness: "patch is incorrect", overall_explanation: "e",
+    findings: [{title: "[P1] t", body: "b", priority: 1, code_location: {absolute_file_path: $f, line_range: {start: 3, end: 4}}}]}}}}'
+} > "$sessions/rollout-x-t-1.jsonl"
+printf '%s\n' '{"type":"session_meta","payload":{"id":"t-2","parent_thread_id":"t-1"}}' \
+  '{"payload":{"type":"thread_settings_applied","thread_settings":{"model":"gpt-b","reasoning_effort":"low"}}}' > "$sessions/rollout-y-t-2.jsonl"
+stubbed() { env CODEX_HOME="$tmp/codex-home" CLAUDE_CONFIG_DIR="$tmp/claude-home" SHIP_FEATURES_CODEX="$stub" SHIP_FEATURES_CLAUDE="$stub" "$@"; }
+printf '%s\n' -p --output-format stream-json --verbose --session-id > "$tmp/claude-start.want"
+printf '%s\n' -p --output-format stream-json --verbose --resume s-1 > "$tmp/claude-send.want"
+printf '%s\n' exec --json -C "$wt" -c project_doc_max_bytes=65536 - > "$tmp/codex-start.want"
+printf '%s\n' exec resume --json -c project_doc_max_bytes=65536 s-1 - > "$tmp/codex-send.want"
 for agent in claude codex; do
   q="$run_dir/slice-cli/$agent-1"
-  CODEX_HOME="$tmp/codex-home" CLAUDE_CONFIG_DIR="$tmp/claude-home" SHIP_FEATURES_CODEX=$stub SHIP_FEATURES_CLAUDE=$stub STUB_STDIN="$tmp/$agent-start.in" \
-    sh "$skill/adapters/$agent.sh" start "$wt" tmp/prompt.md default default "$q" > "$tmp/out" || fail "$agent start: $(cat "$tmp/out")"
+  stubbed STUB_STDIN="$tmp/$agent-start.in" sh "$skill/adapters/$agent.sh" start "$wt" tmp/prompt.md default default "$q" > "$tmp/out" || fail "$agent start: $(cat "$tmp/out")"
   one_json "$tmp/out" "$agent start"
   files_ok "$q" "$agent start"
   cmp -s "$tmp/$agent-start.in" tmp/prompt.md || fail "$agent start did not give the agent the prompt file"
   [ "$(jq -r 'select(.cwd) | .cwd' "$q.events.jsonl")" = "$wt" ] || fail "$agent did not run in the worktree"
+  head -n "$(wc -l < "$tmp/$agent-start.want")" "$tmp/$agent-start.in.args" | cmp -s - "$tmp/$agent-start.want" || fail "$agent start arguments: $(cat "$tmp/$agent-start.in.args")"
   q2="$run_dir/slice-cli/$agent-2"
-  CODEX_HOME="$tmp/codex-home" CLAUDE_CONFIG_DIR="$tmp/claude-home" SHIP_FEATURES_CODEX=$stub SHIP_FEATURES_CLAUDE=$stub STUB_STDIN="$tmp/$agent-send.in" \
-    sh "$skill/adapters/$agent.sh" send s-1 "$wt" "$tmp/message.md" "$q2" > "$tmp/out" || fail "$agent send: $(cat "$tmp/out")"
+  stubbed STUB_STDIN="$tmp/$agent-send.in" sh "$skill/adapters/$agent.sh" send s-1 "$wt" "$tmp/message.md" "$q2" > "$tmp/out" || fail "$agent send: $(cat "$tmp/out")"
   cmp -s "$tmp/$agent-send.in" "$tmp/message.md" || fail "$agent send did not give the agent the message file"
-  grep -q 's-1' "$tmp/$agent-send.in.args" || fail "$agent send did not name the session"
+  cmp -s "$tmp/$agent-send.in.args" "$tmp/$agent-send.want" || fail "$agent send did not resume the session: $(cat "$tmp/$agent-send.in.args")"
+  q3="$run_dir/slice-cli/$agent-review"
+  stubbed STUB_STDIN="$tmp/$agent-review.in" sh "$skill/adapters/$agent.sh" review "$wt" origin/main default default "$q3" AGENTS.md '## Review guidelines' > "$tmp/out" || fail "$agent review: $(cat "$tmp/out")"
+  files_ok "$q3" "$agent review"
+  jq -e '.verdict == "incorrect" and .findings[0].file == "a.txt" and .findings[0].start_line == 3 and .findings[0].end_line == 4' "$q3.review.json" > /dev/null || fail "$agent review result: $(cat "$q3.review.json")"
+  q4="$run_dir/slice-cli/$agent-break"
+  stubbed STUB_STDIN="$tmp/$agent-break.in" STUB_BREAK="$q4.errors" sh "$skill/adapters/$agent.sh" send s-1 "$wt" "$tmp/message.md" "$q4" > "$tmp/out"
+  expect $? 70 "$tmp/out" "" "$agent with a failed write of errors"
+  jq -e --arg f "$q4.errors" '.failed | index($f)' "$tmp/out" > /dev/null || fail "$agent result does not name $q4.errors: $(cat "$tmp/out")"
 done
+jq -e '.model == "m-1"' "$run_dir/slice-cli/claude-review.session.json" > /dev/null || fail "claude review model"
+jq -e '.model == "gpt-a" and (.threads | length) == 2 and any(.threads[]; .model == "gpt-b")' "$run_dir/slice-cli/codex-review.session.json" > /dev/null || fail "codex review threads: $(cat "$run_dir/slice-cli/codex-review.session.json")"
+mkdir "$sessions/rollout-z-t-3.jsonl"
+q5="$run_dir/slice-cli/codex-review-2"
+stubbed STUB_STDIN="$tmp/codex-review-2.in" sh "$skill/adapters/codex.sh" review "$wt" origin/main default default "$q5" AGENTS.md h > "$tmp/out" 2> /dev/null
+expect $? 70 "$tmp/out" "" "codex review with an unreadable session record"
+rmdir "$sessions/rollout-z-t-3.jsonl"
 
 check() {
-  want=$1
-  shift
-  SHIP_FEATURES_CODEX=$stub SHIP_FEATURES_CLAUDE=$stub sh "$skill/adapters/$1.sh" check "$2" "$3" "$4" "$5" > "$tmp/out"
+  want=$1 agent=$2
+  shift 2
+  env SHIP_FEATURES_CODEX="$stub" SHIP_FEATURES_CLAUDE="$stub" sh "$skill/adapters/$agent.sh" check "$@" > "$tmp/out"
   status=$?
-  [ "$status" -eq "$want" ] || fail "$1 check $2 $3 $4 $5 gives exit $status, $want expected: $(cat "$tmp/out")"
-  [ "$want" -eq 0 ] || jq -e '.ok == false and .fix' "$tmp/out" > /dev/null || fail "$1 check $2 $3 $4 $5 has no fix"
+  [ "$status" -eq "$want" ] || fail "$agent check $* gives exit $status, $want expected: $(cat "$tmp/out")"
+  [ "$want" -eq 0 ] || jq -e '.ok == false and .fix' "$tmp/out" > /dev/null || fail "$agent check $* has no fix"
 }
 check 0 claude sub AGENTS.md --permission-mode acceptEdits
-check 0 claude sub AGENTS.md --dangerously-skip-permissions ""
+check 0 claude sub AGENTS.md --permission-mode=dontAsk
+check 0 claude sub AGENTS.md --dangerously-skip-permissions
 check 1 claude sub AGENTS.md --model haiku
-check 1 claude sub AGENTS.md "" ""
-check 0 claude review AGENTS.md "" ""
-check 0 codex sub AGENTS.md "-c sandbox_mode=\"workspace-write\"" "-c approval_policy=\"never\""
-check 0 codex sub AGENTS.md --dangerously-bypass-approvals-and-sandbox ""
-check 1 codex sub AGENTS.md "-c sandbox_mode=\"workspace-write\"" ""
-check 1 codex sub AGENTS.md "-c approval_policy=\"never\"" ""
-check 0 codex review AGENTS.md "" ""
+check 1 claude sub AGENTS.md
+check 1 claude sub AGENTS.md --permission-mode ""
+check 1 claude sub AGENTS.md --permission-mode bogus
+check 1 claude sub AGENTS.md --append-system-prompt "Use --permission-mode acceptEdits"
+check 0 claude review AGENTS.md
+check 0 codex sub AGENTS.md -c 'sandbox_mode="workspace-write"' -c 'approval_policy="never"'
+check 0 codex sub AGENTS.md --dangerously-bypass-approvals-and-sandbox
+check 1 codex sub AGENTS.md -c 'sandbox_mode="workspace-write"'
+check 1 codex sub AGENTS.md -c 'approval_policy="never"'
+check 1 codex sub AGENTS.md -c 'sandbox_mode=""' -c 'approval_policy=""'
+check 1 codex sub AGENTS.md -c 'sandbox_mode="bogus"' -c 'approval_policy="never"'
+check 1 codex sub AGENTS.md -c 'sandbox_mode="read-only"' -c 'approval_policy="bogus"'
+check 1 codex sub AGENTS.md -s workspace-write -c 'approval_policy="never"'
+check 1 codex sub AGENTS.md --sandbox=workspace-write -c 'approval_policy="never"'
+check 1 codex sub AGENTS.md -m 'x sandbox_mode=danger-full-access' -c 'approval_policy="never"'
+check 0 codex review AGENTS.md
 mkdir -p docs && cp AGENTS.md docs/AGENTS.md
-check 1 codex review docs/AGENTS.md "" ""
+check 1 codex review docs/AGENTS.md
 SHIP_FEATURES_CODEX_DOC_BYTES=10 SHIP_FEATURES_CODEX=$stub sh "$skill/adapters/codex.sh" check sub AGENTS.md --dangerously-bypass-approvals-and-sandbox > "$tmp/out"
 expect $? 1 "$tmp/out" "" "codex check with an AGENTS.md larger than the budget"
 : > AGENTS.override.md
-check 1 codex review AGENTS.md "" ""
+check 1 codex review AGENTS.md
 exit 0
