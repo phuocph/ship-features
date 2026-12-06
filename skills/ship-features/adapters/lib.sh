@@ -98,7 +98,11 @@ sf_run() {
   fi
   wait "$_child"
   _status=$?
-  [ "$_status" -ne 0 ] && [ -s "$_prefix.stop" ] && _status=143
+  if [ "$_status" -ne 0 ] && [ -e "$_prefix.stop" ]; then
+    _i=0
+    while [ ! -s "$_prefix.stop" ] && [ "$_i" -lt 10 ]; do sleep 1; _i=$((_i + 1)); done
+    [ "$(cat "$_prefix.stop" 2> /dev/null)" = TERM ] && _status=143
+  fi
   return "$_status"
 }
 
@@ -169,15 +173,17 @@ sf_stop() {
   _i=0
   while [ ! -s "$_prefix.pid" ] && [ ! -e "$_prefix.exit" ] && [ "$_i" -lt 120 ]; do sleep 1; _i=$((_i + 1)); done
   [ -s "$_prefix.pid" ] || [ -e "$_prefix.exit" ] || { _say absent "No pid file after 120 seconds."; return 1; }
-  _pid='' _start=''
+  _pid='' _start='' _bad=''
   [ -s "$_prefix.pid" ] && read -r _pid _start _rest < "$_prefix.pid"
-  sf_alive "$_pid" "$_start" || { _say ended; return 0; }
-  { printf 'TERM\n' > "$_prefix.stop"; } 2> /dev/null
-  kill "$_pid" 2> /dev/null || { printf '' > "$_prefix.stop"; } 2> /dev/null
+  _mark=ended
+  sf_alive "$_pid" "$_start" && kill "$_pid" 2> /dev/null && _mark=TERM
+  { printf '%s\n' "$_mark" > "$_prefix.stop"; } 2> /dev/null || _bad="cannot write the stop marker"
+  [ "$_mark" = TERM ] || [ -n "$_bad" ] || { _say ended; return 0; }
   _i=0
   while sf_alive "$_pid" "$_start" && [ "$_i" -lt "$_grace" ]; do sleep 1; _i=$((_i + 1)); done
   sf_alive "$_pid" "$_start" && kill -9 "$_pid" 2> /dev/null && sleep 1
-  sf_alive "$_pid" "$_start" && { _say error "The agent still runs after KILL."; return 70; }
+  sf_alive "$_pid" "$_start" && _bad="The agent still runs after KILL."
+  [ -z "$_bad" ] || { _say error "$_bad"; return 70; }
   _say stopped
 }
 

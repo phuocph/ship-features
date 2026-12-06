@@ -124,7 +124,7 @@ for verb in start send review; do
   done
 done
 q="$run_dir/slice-one/stop-fail"
-: > "$q.stop"
+echo ended > "$q.stop"
 SHIP_FEATURES_FAKE_CASE=fail sh "$fake" start "$wt" "$tmp/message.md" m e "$q" > "$tmp/out"
 expect $? 1 "$tmp/out" "" "a failed turn with a stop file and no signal"
 
@@ -186,6 +186,17 @@ wait "$stopper" || fail "stop before the pid file: $(cat "$tmp/stop.out")"
 [ "$(jq -r .result "$tmp/stop.out")" = stopped ] || fail "stop did not wait for the pid file: $(cat "$tmp/stop.out")"
 wait "$adapter"
 [ "$(cat "$h2.exit")" = 143 ] || fail "a turn stopped before its pid file has exit $(cat "$h2.exit")"
+
+h3="$run_dir/slice-two/turn-5"
+sh "$fake" stop "$h3" > "$tmp/stop.out" & stopper=$!
+pids="$pids $stopper"
+sleep 2
+rm -f "$h3.stop" && mkdir "$h3.stop"
+SHIP_FEATURES_FAKE_CASE=hang sh "$fake" send "$session" "$wt" "$tmp/message.md" "$h3" > /dev/null 2>&1 & adapter=$!
+pids="$pids $adapter"
+wait "$stopper"
+expect $? 70 "$tmp/stop.out" error "stop with a failed write of the stop marker"
+wait "$adapter"
 
 k="$run_dir/slice-one/turn-5"
 SHIP_FEATURES_FAKE_CASE=deaf sh "$fake" send "$session" "$wt" "$tmp/message.md" "$k" > /dev/null 2>&1 & adapter=$!
@@ -262,7 +273,11 @@ for agent in claude codex; do
   stubbed STUB_STDIN="$tmp/$agent-review.in" sh "$skill/adapters/$agent.sh" review "$wt" origin/main m-x e-x "$q3" AGENTS.md '## Review guidelines' > "$tmp/out" || fail "$agent review: $(cat "$tmp/out")"
   files_ok "$q3" "$agent review"
   args_ok "$agent-review"
-  if [ "$agent" = claude ]; then cmp -s "$tmp/$agent-review.in" "$q3.prompt"; else [ ! -s "$tmp/$agent-review.in" ]; fi || fail "$agent review input"
+  if [ "$agent" = claude ]; then
+    for want in 'git diff origin/main...HEAD' 'the section "## Review guidelines" of AGENTS.md' 'each file in tmp/review' 'Change no file' 'verdict "correct"'; do
+      grep -q -F -- "$want" "$tmp/$agent-review.in" || fail "claude review prompt lacks: $want"
+    done
+  else [ ! -s "$tmp/$agent-review.in" ] || fail "codex review input"; fi
   jq -e '.verdict == "incorrect" and .findings[0].file == "a.txt" and .findings[0].start_line == 3 and .findings[0].end_line == 4' "$q3.review.json" > /dev/null || fail "$agent review result: $(cat "$q3.review.json")"
   q4="$run_dir/slice-cli/$agent-break"
   stubbed STUB_STDIN="$tmp/$agent-break.in" STUB_BREAK="$q4.errors" sh "$skill/adapters/$agent.sh" send s-1 "$wt" "$tmp/message.md" "$q4" > "$tmp/out"
@@ -270,7 +285,7 @@ for agent in claude codex; do
   jq -e --arg f "$q4.errors" '.failed | index($f)' "$tmp/out" > /dev/null || fail "$agent result does not name $q4.errors: $(cat "$tmp/out")"
 done
 jq -e '.model == "m-1"' "$run_dir/slice-cli/claude-review.session.json" > /dev/null || fail "claude review model"
-jq -e '.model == "gpt-a" and (.threads | length) == 2 and any(.threads[]; .model == "gpt-b")' "$run_dir/slice-cli/codex-review.session.json" > /dev/null || fail "codex review threads: $(cat "$run_dir/slice-cli/codex-review.session.json")"
+jq -e '.model == "gpt-a" and .effort == "high" and .threads == [{model: "gpt-a", effort: "high"}, {model: "gpt-b", effort: "low"}]' "$run_dir/slice-cli/codex-review.session.json" > /dev/null || fail "codex review threads: $(cat "$run_dir/slice-cli/codex-review.session.json")"
 mkdir "$sessions/rollout-z-t-3.jsonl"
 q5="$run_dir/slice-cli/codex-review-2"
 stubbed STUB_STDIN="$tmp/codex-review-2.in" sh "$skill/adapters/codex.sh" review "$wt" origin/main default default "$q5" AGENTS.md h > "$tmp/out" 2> /dev/null
@@ -290,6 +305,8 @@ check() {
   [ "$want" -eq 0 ] || jq -e '.ok == false and .fix' "$tmp/out" > /dev/null || fail "$agent check $* has no fix"
 }
 check 0 claude sub AGENTS.md --permission-mode acceptEdits
+check 0 claude sub AGENTS.md --permission-mode acceptEdits --model haiku
+check 1 claude sub AGENTS.md --append-system-prompt --dangerously-skip-permissions
 check 0 claude sub AGENTS.md --permission-mode=dontAsk
 check 0 claude sub AGENTS.md --dangerously-skip-permissions
 check 1 claude sub AGENTS.md --model haiku
@@ -311,6 +328,10 @@ check 1 codex sub AGENTS.md -c 'sandbox_mode="read-only"' -c 'approval_policy="b
 check 1 codex sub AGENTS.md -s workspace-write -c 'approval_policy="never"'
 check 1 codex sub AGENTS.md --sandbox=workspace-write -c 'approval_policy="never"'
 check 1 codex sub AGENTS.md -m 'x sandbox_mode=danger-full-access' -c 'approval_policy="never"'
+check 1 codex sub AGENTS.md -m -c 'sandbox_mode="workspace-write"' -c 'approval_policy="never"'
+check 0 codex sub AGENTS.md -c 'sandbox_mode="workspace-write"' -c 'approval_policy="never"' -m gpt-x
+check 1 codex sub AGENTS.md -c 'sandbox_mode="workspace-write"' -c 'approval_policy="never"' -s workspace-write
+check 0 codex sub AGENTS.md -c 'sandbox_mode="workspace-write"' -c 'approval_policy="never"' -- -s
 check 1 codex sub AGENTS.md -- --dangerously-bypass-approvals-and-sandbox
 check 1 codex sub AGENTS.md -c 'sandbox_mode="workspace-write"' -- -c 'approval_policy="never"'
 check 1 codex subb AGENTS.md --dangerously-bypass-approvals-and-sandbox

@@ -108,7 +108,7 @@ The first review of the pull request found more races of the files: a release or
 
 ## Mutation checks (version 2)
 
-Each row is one change to a scratch copy of `wait.sh` or of an adapter. W rows run `tests/wait_test.sh`. A and R rows run `tests/adapter_contract_test.sh`, except R1 to R5, R26 and R27, which run `tests/wait_test.sh`. R1 to R25 are the fixes of review round 1, and R26 to R47 the fixes of round 2. Each of the 86 mutations makes its test fail on macOS, except R25, which fails in `ubuntu:26.04`. R26 and R27 fail on both. The last column names the first case that fails.
+Each row is one change to a scratch copy of `wait.sh` or of an adapter. W rows run `tests/wait_test.sh`. A and R rows run `tests/adapter_contract_test.sh`, except R1 to R5, R26 and R27, which run `tests/wait_test.sh`. R1 to R25 are the fixes of review round 1, R26 to R47 the fixes of round 2, and R48 to R53 the fixes of round 3. Each of the 92 mutations makes its test fail on macOS, except R25, which fails in `ubuntu:26.04`. R26 and R27 fail on both. The last column names the first case that fails.
 
 | # | File | Mutation | First failing case |
 |---|---|---|---|
@@ -166,10 +166,10 @@ Each row is one change to a scratch copy of `wait.sh` or of an adapter. W rows r
 | R13 | `lib.sh` | Stop sends no KILL | stop of an agent that ignores TERM |
 | R14 | `lib.sh` | The agent starts before its pid file | the agent started before its pid file |
 | R15 | `lib.sh` | A failed pid write neither kills nor waits | a failed write of the pid file left the agent running |
-| R16 | `claude.sh` | Claude reads permission flags from the flat list | claude check sub AGENTS.md --permission-mode |
-| R17 | `codex.sh` | Codex takes -s as a sandbox | codex check sub AGENTS.md -s workspace-write -c approval_policy="never" |
+| R16 | `claude.sh` | Claude reads permission flags from the flat list | claude check sub AGENTS.md --append-system-prompt --dangerously-skip-permissions |
+| R17 | `codex.sh` | Codex takes -s as a sandbox | codex check sub AGENTS.md -c sandbox_mode="workspace-write" -c approval_policy="never" -s workspace-write |
 | R18 | `codex.sh` | Codex takes any sandbox value | codex check sub AGENTS.md -c sandbox_mode="bogus" -c approval_policy="never" |
-| R19 | `codex.sh` | Codex reads settings from the flat list | codex check sub AGENTS.md -m x sandbox_mode=danger-full-access -c approval_policy="never" |
+| R19 | `codex.sh` | Codex reads settings from the flat list | codex check sub AGENTS.md -m -c sandbox_mode="workspace-write" -c approval_policy="never" |
 | R20 | `claude.sh` | Claude review publishes no verdict | claude review result: |
 | R21 | `codex.sh` | Codex review publishes no verdict | codex review result: |
 | R22 | `claude.sh` | Claude send starts a new session | claude send did not resume the session |
@@ -180,7 +180,7 @@ Each row is one change to a scratch copy of `wait.sh` or of an adapter. W rows r
 | R27 | `lib.sh` | A zombie counts as alive | an agent that ended and is not reaped |
 | R28 | `lib.sh` | Any stop file relabels a failure | a failed turn with a stop file and no signal |
 | R29 | `lib.sh` | Stop writes no signal marker | a killed turn has exit 137, 143 expected |
-| R30 | `claude.sh` | Claude reads options after `--` | claude check sub AGENTS.md -- --dangerously-skip-permissions |
+| R30 | `claude.sh` | Claude takes a permission option at any place | claude check sub AGENTS.md --permission-mode acceptEdits |
 | R31 | `codex.sh` | Codex reads options after `--` | codex check sub AGENTS.md -- --dangerously-bypass-approvals-and-sandbox |
 | R32 | `lib.sh` | Any check role passes | claude check subb AGENTS.md --permission-mode acceptEdits |
 | R33 | `claude.sh` | Claude drops the errors array | claude limit in the errors array |
@@ -198,6 +198,12 @@ Each row is one change to a scratch copy of `wait.sh` or of an adapter. W rows r
 | R45 | `lib.sh` | Start drops the flags | claude-start arguments |
 | R46 | `claude.sh` | Claude review drops its default flags | claude-review arguments |
 | R47 | `codex.sh` | Codex review is not read-only | codex-review arguments |
+| R48 | `lib.sh` | Stop ignores a failed write of the marker | stop with a failed write of the stop marker |
+| R49 | `lib.sh` | A marker that says `ended` relabels a failure | a failed turn with a stop file and no signal |
+| R50 | `claude.sh` | The Claude review prompt is blank | claude review prompt lacks git diff origin/main...HEAD |
+| R51 | `codex.sh` | Codex threads drop the effort | codex review threads |
+| R52 | `codex.sh` | The Codex session drops the effort | codex review threads |
+| R53 | `codex.sh` | Codex check review takes a rules file below the root | codex check review docs/AGENTS.md |
 
 Notes:
 

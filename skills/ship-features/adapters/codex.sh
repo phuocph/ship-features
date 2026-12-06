@@ -78,28 +78,27 @@ case $verb in
     bin=$(codex_bin) || sf_check_fail codex "${role:?}" "The codex CLI is not on PATH." "Install the Codex CLI, or set SHIP_FEATURES_CODEX to its path."
     "$bin" login status > /dev/null 2>&1 || sf_check_fail codex "$role" "The codex CLI is not signed in." "Run: codex login"
     if [ "$role" = sub ]; then
-      sandbox='' approval='' prev=''
       for a in "$@"; do
         [ "$a" = -- ] && break
-        if [ "$prev" = -c ] || [ "$prev" = --config ]; then
-          case $a in
-            sandbox_mode=*) sandbox=$(printf '%s' "${a#*=}" | tr -d '"') ;;
-            approval_policy=*) approval=$(printf '%s' "${a#*=}" | tr -d '"') ;;
-          esac
-        fi
-        case $a in
-          --dangerously-bypass-approvals-and-sandbox) sandbox=danger-full-access approval=never ;;
-          -s|--sandbox|--sandbox=*) sf_check_fail codex sub "codex exec resume does not take $a, so send fails." "Give the sandbox as -c sandbox_mode=\"<mode>\" in sub_session.flags.codex." ;;
+        case $a in -s|--sandbox|--sandbox=*) sf_check_fail codex sub "codex exec resume does not take $a, so send fails." "Give the sandbox as -c sandbox_mode=\"<mode>\" in sub_session.flags.codex." ;; esac
+      done
+      sandbox='' approval=''
+      while [ $# -gt 0 ]; do
+        case $1 in
+          -c|--config)
+            case ${2:-} in sandbox_mode=*) sandbox=$(printf '%s' "${2#*=}" | tr -d '"') ;; approval_policy=*) approval=$(printf '%s' "${2#*=}" | tr -d '"') ;; *) break ;; esac
+            shift 2 ;;
+          --dangerously-bypass-approvals-and-sandbox) sandbox=danger-full-access approval=never; shift ;;
+          *) break ;;
         esac
-        prev=$a
       done
       case $sandbox in read-only|workspace-write|danger-full-access) ;; *) sandbox='' ;; esac
       case $approval in untrusted|on-failure|on-request|never) ;; *) approval='' ;; esac
-      { [ -n "$sandbox" ] && [ -n "$approval" ]; } || sf_check_fail codex sub "The flags of the sub session set no valid sandbox_mode and approval_policy." "Add -c sandbox_mode=\"<mode>\" -c approval_policy=\"<policy>\" to sub_session.flags.codex."
+      { [ -n "$sandbox" ] && [ -n "$approval" ]; } || sf_check_fail codex sub "The flags of the sub session do not start with a valid sandbox_mode and approval_policy." "Put -c sandbox_mode=\"<mode>\" -c approval_policy=\"<policy>\" first in sub_session.flags.codex."
     fi
-    dir=$(cd "$(dirname "$rules")" && pwd -P)
-    top=$(git -C "$dir" rev-parse --show-toplevel 2> /dev/null)
-    if [ "$role" = review ] && { [ "$(basename "$rules")" != AGENTS.md ] || [ "$dir" != "$top" ]; }; then
+    top=$(git -C "$(dirname "$rules")" rev-parse --show-toplevel 2> /dev/null)
+    sub_dir=$(git -C "$(dirname "$rules")" rev-parse --show-prefix 2> /dev/null)
+    if [ "$role" = review ] && { [ "$(basename "$rules")" != AGENTS.md ] || [ -z "$top" ] || [ -n "$sub_dir" ]; }; then
       sf_check_fail codex review "A Codex review loads AGENTS.md from the root of the worktree, and $rules is another file." "Set rules.file to AGENTS.md at the root of the repository, or choose another review agent."
     fi
     [ -z "$top" ] || [ ! -e "$top/AGENTS.override.md" ] || sf_check_fail codex "$role" "$top/AGENTS.override.md replaces AGENTS.md in Codex." "Remove AGENTS.override.md from the repository, or choose another agent."
@@ -135,7 +134,7 @@ case $verb in
     record='' threads='[]'
     [ -n "$thread" ] && record=$(record_of "$thread")
     if [ -n "$record" ]; then
-      real=$(cd "$worktree" && pwd -P)
+      real=$(cd "$worktree" && pwd -P) || real=$worktree
       review=$(jq -c 'select(.payload.item.type == "ExitedReviewMode") | .payload.item.review_output' "$record" | tail -n 1 |
         jq -c --arg a "$worktree/" --arg b "$real/" '
           if (.overall_correctness == "patch is correct" or .overall_correctness == "patch is incorrect") and ((.findings // []) | type == "array") then

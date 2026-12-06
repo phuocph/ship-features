@@ -66,16 +66,11 @@ case $verb in
     shift 2
     command -v "$claude_bin" > /dev/null || sf_check_fail claude "${role:?}" "The claude CLI is not on PATH." "Install Claude Code, or set SHIP_FEATURES_CLAUDE to its path."
     if [ "$role" = sub ]; then
-      mode='' prev=''
-      for a in "$@"; do
-        [ "$a" = -- ] && break
-        [ "$prev" = --permission-mode ] && mode=$a
-        case $a in --permission-mode=*) mode=${a#*=} ;; --dangerously-skip-permissions) mode=bypassPermissions ;; esac
-        prev=$a
-      done
+      mode=''
+      case ${1:-} in --permission-mode) mode=${2:-} ;; --permission-mode=*) mode=${1#*=} ;; --dangerously-skip-permissions) mode=bypassPermissions ;; esac
       case $mode in
         acceptEdits|auto|bypassPermissions|dontAsk|manual|plan) ;;
-        *) sf_check_fail claude sub "The flags of the sub session set no valid permission mode." "Add --permission-mode <mode> or --dangerously-skip-permissions to sub_session.flags.claude." ;;
+        *) sf_check_fail claude sub "The flags of the sub session do not start with a valid permission mode." "Put --permission-mode <mode> or --dangerously-skip-permissions first in sub_session.flags.claude." ;;
       esac
     fi
     if [ -z "${ANTHROPIC_API_KEY:-}" ]; then
