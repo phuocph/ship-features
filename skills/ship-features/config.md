@@ -31,7 +31,7 @@ sub_session:
 | `sub_session.flags.<agent>` | none, required | The CLI flags that give a sub session its permissions. See below |
 | `protected_paths` | `AGENTS.md`, `CLAUDE.md`, `.claude/`, `.ship-features.yml` | A sub session reports a wanted change to these paths and commits none |
 | `review.rules_heading` | `## Review guidelines` | The heading of the section of `rules.file` with the review rules. Preflight checks that it exists |
-| `review.history_dir` | `tmp/review` | The directory in the worktree that gets the comment of each earlier round. Git must ignore it |
+| `review.history_dir` | `tmp/review` | The directory in the worktree that gets the comment of each earlier round. Git must ignore it. A relative path without a `.` or `..` part |
 | `review.blocking` | `[0, 1]` | The priorities that block an approval |
 | `review.max_rounds`, `review.target_rounds` | 10, 3 | The cap and the target of rounds for one pull request |
 | `review.flags.<agent>` | the read-only flags of the adapter | The CLI flags of a review session |
@@ -91,14 +91,9 @@ The default is one gate `plan` with the check "Scope" of the example.
 
 `sub_session.flags.<agent>` and `review.flags.<agent>` are lists of strings. Each string is one argument. The key is the agent name, the file name of its adapter.
 
-A headless sub session has nobody to answer a permission prompt, and it runs `git commit`, `git push`, `gh` and the commands of the project. Its flags must allow these. The config has no default, and preflight stops without a value for the main agent. The probe of preflight starts one sub session with these flags.
+A headless sub session has nobody to answer a permission prompt, and it runs `git commit`, `git push`, `gh` and the commands of the project. Its flags must allow these. The config has no default, and preflight stops without a value for the main agent. An empty list is not valid, so the CLI never runs with the permissions of a local user config. The probe of preflight starts one sub session with these flags.
 
-| Agent | Sub session that commits and pushes | Read-only review, the default of the adapter |
-|---|---|---|
-| `codex` | `["-c", "sandbox_mode=\"danger-full-access\"", "-c", "approval_policy=\"never\""]` | `["-c", "sandbox_mode=\"read-only\""]` |
-| `claude` | `["--permission-mode", "acceptEdits", "--allowedTools", "Bash(git:*),Bash(gh:*),<project commands>"]`, or `["--permission-mode", "bypassPermissions"]` | `["--permission-mode", "dontAsk", "--allowedTools", "Read,Grep,Glob,Bash(git diff:*),Bash(git log:*),Bash(git show:*),Bash(git merge-base:*),Bash(git status:*)"]` |
-
-The Codex `workspace-write` sandbox keeps each `.git` path read-only, so a sub session in it cannot commit. Use the `-c` form for Codex, because `codex exec resume` takes no `-s`.
+[adapters/README.md](adapters/README.md#permission-flags) has working values for each adapter.
 
 ## Notify command
 

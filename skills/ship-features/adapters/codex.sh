@@ -69,9 +69,11 @@ run_turn() {
   effort=$7
   shift 7
   sf_prepare "$prefix"
+  [ "$verb" = send ] && sf_session_claim "$session" "$prefix"
   sf_clear_session_env
-  bin=$(codex_bin) || { echo "codex CLI not found" >> "$prefix.errors"; sf_session_json "$prefix" codex "$session" "" "" "" "" "$model" "$effort"; sf_finish "$prefix" 2 "$(sf_result "$prefix" "$verb" 2 codex)"; }
-  [ -d "$worktree" ] || { echo "worktree $worktree does not exist" >> "$prefix.errors"; sf_session_json "$prefix" codex "$session" "" "" "" "" "$model" "$effort"; sf_finish "$prefix" 2 "$(sf_result "$prefix" "$verb" 2 codex)"; }
+  bin=$(codex_bin) || sf_fail_early "$prefix" codex "$verb" "codex CLI not found" "$session" "$model" "$effort"
+  [ -d "$worktree" ] || sf_fail_early "$prefix" codex "$verb" "worktree $worktree does not exist" "$session" "$model" "$effort"
+  [ -f "$input" ] || sf_fail_early "$prefix" codex "$verb" "input file $input does not exist" "$session" "$model" "$effort"
   if [ "$verb" = start ]; then
     set -- "$@" -
   else
@@ -91,7 +93,7 @@ run_turn() {
   thread=$(thread_of "$prefix")
   [ -n "$thread" ] || thread=$session
   write_session "$prefix" "$thread" "$model" "$effort"
-  sf_finish "$prefix" "$status" "$(sf_result "$prefix" "$verb" "$status" codex)"
+  sf_finish "$prefix" "$status" codex "$verb"
 }
 
 review() {
@@ -105,13 +107,12 @@ review() {
   sf_prepare "$prefix"
   sf_clear_session_env
   [ $# -eq 0 ] && set -- -c 'sandbox_mode="read-only"'
-  bin=$(codex_bin) || { echo "codex CLI not found" >> "$prefix.errors"; sf_session_json "$prefix" codex "" "" "" "" "" "$model" "$effort"; sf_finish "$prefix" 2 "$(sf_result "$prefix" review 2 codex)"; }
+  bin=$(codex_bin) || sf_fail_early "$prefix" codex review "codex CLI not found" "" "$model" "$effort"
+  [ -d "$worktree" ] || sf_fail_early "$prefix" codex review "worktree $worktree does not exist" "" "$model" "$effort"
   case $rules in /*) rules_path=$rules ;; *) rules_path=$worktree/$rules ;; esac
   bytes=$(wc -c < "$rules_path" 2> /dev/null | tr -d ' ')
   if [ -z "$bytes" ] || [ "$bytes" -gt "$doc_bytes" ]; then
-    echo "rules file $rules has ${bytes:-no} bytes, the budget is $doc_bytes" >> "$prefix.errors"
-    sf_session_json "$prefix" codex "" "" "" "" "" "$model" "$effort"
-    sf_finish "$prefix" 2 "$(sf_result "$prefix" review 2 codex)"
+    sf_fail_early "$prefix" codex review "rules file $rules has ${bytes:-no} bytes, the budget is $doc_bytes" "" "$model" "$effort"
   fi
   sf_is_default "$effort" || set -- -c "model_reasoning_effort=\"$effort\"" "$@"
   sf_is_default "$model" || set -- -m "$model" "$@"
@@ -136,21 +137,22 @@ review() {
              start_line: (.code_location.line_range.start // 1),
              end_line: (.code_location.line_range.end // .code_location.line_range.start // 1)}]}
         else empty end' > "$prefix.review.json.tmp"
-    if [ -s "$prefix.review.json.tmp" ]; then mv "$prefix.review.json.tmp" "$prefix.review.json"; else rm -f "$prefix.review.json.tmp"; [ "$status" -eq 0 ] && echo "no verdict in the session record $record" >> "$prefix.errors"; fi
+    sf_review_publish "$prefix" "$status"
     dir=$(dirname "$record")
     for file in "$dir"/rollout-*.jsonl; do
       jq -e --arg t "$thread" 'select(.type == "session_meta") | .payload | select(.id == $t or .parent_thread_id == $t)' "$file" > /dev/null 2>&1 &&
         jq -c 'select(.payload.type == "thread_settings_applied") | .payload.thread_settings | {model, effort: .reasoning_effort}' "$file"
     done | sort -u > "$prefix.threads.jsonl"
   elif [ "$status" -eq 0 ]; then
-    echo "no session record for thread ${thread:-unknown}" >> "$prefix.errors"
+    sf_note "$prefix" "no session record for thread ${thread:-unknown}"
   fi
   write_session "$prefix" "$thread" "$model" "$effort"
   if [ -s "$prefix.threads.jsonl" ]; then
     jq --slurpfile t "$prefix.threads.jsonl" '.threads = $t' "$prefix.session.json" > "$prefix.session.json.tmp" && mv "$prefix.session.json.tmp" "$prefix.session.json"
   fi
   rm -f "$prefix.threads.jsonl"
-  sf_finish "$prefix" "$status" "$(sf_result "$prefix" review "$status" codex)"
+  [ -e "$prefix.review.json" ] || [ "$status" -ne 0 ] || status=1
+  sf_finish "$prefix" "$status" codex review
 }
 
 [ $# -ge 1 ] || sf_usage "$usage"
@@ -165,8 +167,13 @@ case $verb in
     bin=$(codex_bin) || sf_check_fail codex "$role" "The codex CLI is not on PATH." "Install the Codex CLI, or set SHIP_FEATURES_CODEX to its path."
     "$bin" login status > /dev/null 2>&1 || sf_check_fail codex "$role" "The codex CLI is not signed in." "Run: codex login"
     if [ "$role" = review ]; then
-      [ "$(basename "$rules")" = AGENTS.md ] || sf_check_fail codex review "A Codex review reads its rules from AGENTS.md only, and rules.file is $rules." "Set rules.file to AGENTS.md, or choose another review agent."
       [ -f "$rules" ] || sf_check_fail codex review "The rules file $rules does not exist." "Create $rules with the review rules section."
+      dir=$(cd "$(dirname "$rules")" && pwd -P)
+      top=$(git -C "$dir" rev-parse --show-toplevel 2> /dev/null)
+      if [ "$(basename "$rules")" != AGENTS.md ] || [ "$dir" != "$top" ]; then
+        sf_check_fail codex review "A Codex review loads AGENTS.md from the root of the worktree, and $rules is another file." "Set rules.file to AGENTS.md at the root of the repository, or choose another review agent."
+      fi
+      [ ! -e "$top/AGENTS.override.md" ] || sf_check_fail codex review "$top/AGENTS.override.md replaces AGENTS.md in a Codex review." "Remove AGENTS.override.md from the repository, or choose another review agent."
       bytes=$(wc -c < "$rules" | tr -d ' ')
       [ "$bytes" -le "$doc_bytes" ] || sf_check_fail codex review "$rules has $bytes bytes, and the review loads $doc_bytes bytes." "Make $rules shorter, or set SHIP_FEATURES_CODEX_DOC_BYTES after one review by hand shows that a larger budget loads the whole file."
     fi
@@ -183,26 +190,27 @@ case $verb in
     ;;
   start)
     [ $# -ge 5 ] || sf_usage "$usage"
-    worktree=$1 prompt=$2 model=$3 effort=$4 prefix=$5
+    worktree=$(sf_abs "$1") prompt=$(sf_abs "$2") model=$3 effort=$4 prefix=$(sf_abs "$5")
     shift 5
     run_turn start "" "$worktree" "$prompt" "$prefix" "$model" "$effort" "$@"
     ;;
   send)
     [ $# -ge 4 ] || sf_usage "$usage"
-    session=$1 worktree=$2 message=$3 prefix=$4
+    session=$1 worktree=$(sf_abs "$2") message=$(sf_abs "$3") prefix=$(sf_abs "$4")
     shift 4
-    if live=$(sf_live_turn "$prefix" "$session"); then sf_refuse "$prefix" "$live" "$session"; fi
     model=$(sf_requested "$prefix" "$session" model)
     effort=$(sf_requested "$prefix" "$session" effort)
     run_turn send "$session" "$worktree" "$message" "$prefix" "$model" "$effort" "$@"
     ;;
   review)
     [ $# -ge 7 ] || sf_usage "$usage"
-    review "$@"
+    worktree=$(sf_abs "$1") base=$2 model=$3 effort=$4 prefix=$(sf_abs "$5") rules=$6 heading=$7
+    shift 7
+    review "$worktree" "$base" "$model" "$effort" "$prefix" "$rules" "$heading" "$@"
     ;;
   stop)
     [ $# -ge 1 ] || sf_usage "$usage"
-    sf_stop "$1"
+    sf_stop "$(sf_abs "$1")"
     ;;
   *) sf_usage "$usage" ;;
 esac

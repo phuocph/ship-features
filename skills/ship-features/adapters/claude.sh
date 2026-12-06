@@ -57,9 +57,11 @@ turn() {
   effort=$7
   shift 7
   sf_prepare "$prefix"
+  [ "$verb" = send ] && sf_session_claim "$session" "$prefix"
   sf_clear_session_env
-  command -v "$claude_bin" > /dev/null || { echo "claude CLI not found" >> "$prefix.errors"; sf_session_json "$prefix" claude "$session" "" "" "" "" "$model" "$effort"; sf_finish "$prefix" 2 "$(sf_result "$prefix" "$verb" 2 claude)"; }
-  [ -d "$worktree" ] || { echo "worktree $worktree does not exist" >> "$prefix.errors"; sf_session_json "$prefix" claude "$session" "" "" "" "" "$model" "$effort"; sf_finish "$prefix" 2 "$(sf_result "$prefix" "$verb" 2 claude)"; }
+  command -v "$claude_bin" > /dev/null || sf_fail_early "$prefix" claude "$verb" "claude CLI not found" "$session" "$model" "$effort"
+  [ -d "$worktree" ] || sf_fail_early "$prefix" claude "$verb" "worktree $worktree does not exist" "$session" "$model" "$effort"
+  [ -f "$input" ] || sf_fail_early "$prefix" claude "$verb" "input file $input does not exist" "$session" "$model" "$effort"
   sf_is_default "$effort" || set -- --effort "$effort" "$@"
   sf_is_default "$model" || set -- --model "$model" "$@"
   if [ "$verb" = send ]; then
@@ -75,9 +77,10 @@ turn() {
     jq -cR 'fromjson? | select(.type == "result") | (.structured_output // (.result | fromjson?) // empty)' "$prefix.events.jsonl" 2> /dev/null | tail -n 1 |
       jq 'select((.verdict == "correct" or .verdict == "incorrect") and (.findings | type == "array"))
         | {verdict, explanation: (.explanation // ""), findings: [.findings[] | {title: (.title // ""), body: (.body // ""), priority: (if (.priority | type) == "number" then .priority else null end), file: (.file // ""), start_line: (.start_line // 1), end_line: (.end_line // .start_line // 1)}]}' > "$prefix.review.json.tmp" 2> /dev/null
-    if [ -s "$prefix.review.json.tmp" ]; then mv "$prefix.review.json.tmp" "$prefix.review.json"; else rm -f "$prefix.review.json.tmp"; [ "$status" -eq 0 ] && echo "no valid review result in the result event" >> "$prefix.errors"; fi
+    sf_review_publish "$prefix" "$status"
+    [ -e "$prefix.review.json" ] || [ "$status" -ne 0 ] || status=1
   fi
-  sf_finish "$prefix" "$status" "$(sf_result "$prefix" "$verb" "$status" claude)"
+  sf_finish "$prefix" "$status" claude "$verb"
 }
 
 [ $# -ge 1 ] || sf_usage "$usage"
@@ -115,26 +118,26 @@ case $verb in
     ;;
   start)
     [ $# -ge 5 ] || sf_usage "$usage"
-    worktree=$1 prompt=$2 model=$3 effort=$4 prefix=$5
+    worktree=$(sf_abs "$1") prompt=$(sf_abs "$2") model=$3 effort=$4 prefix=$(sf_abs "$5")
     shift 5
     turn start "$(sf_uuid)" "$worktree" "$prompt" "$prefix" "$model" "$effort" "$@"
     ;;
   send)
     [ $# -ge 4 ] || sf_usage "$usage"
-    session=$1 worktree=$2 message=$3 prefix=$4
+    session=$1 worktree=$(sf_abs "$2") message=$(sf_abs "$3") prefix=$(sf_abs "$4")
     shift 4
-    if live=$(sf_live_turn "$prefix" "$session"); then sf_refuse "$prefix" "$live" "$session"; fi
     model=$(sf_requested "$prefix" "$session" model)
     effort=$(sf_requested "$prefix" "$session" effort)
     turn send "$session" "$worktree" "$message" "$prefix" "$model" "$effort" "$@"
     ;;
   review)
     [ $# -ge 7 ] || sf_usage "$usage"
-    worktree=$1 base=$2 model=$3 effort=$4 prefix=$5 rules=$6 heading=$7
+    worktree=$(sf_abs "$1") base=$2 model=$3 effort=$4 prefix=$(sf_abs "$5") rules=$6 heading=$7
     shift 7
     [ $# -eq 0 ] && set -- --permission-mode dontAsk --allowedTools 'Read,Grep,Glob,Bash(git diff:*),Bash(git log:*),Bash(git show:*),Bash(git merge-base:*),Bash(git status:*)'
     history=${SHIP_FEATURES_REVIEW_HISTORY:-tmp/review}
-    mkdir -p "$(dirname "$prefix")" || exit 70
+    mkdir -p "$(dirname "$prefix")" || sf_storage "cannot create the directory of $prefix"
+    [ -e "$prefix.claim" ] && sf_refuse "$prefix" "The out prefix $prefix was used before. Each call needs a new out prefix." ""
     {
       printf 'You review one change. Follow these four orders.\n'
       printf '1. Review the diff of HEAD against its merge base with %s: run git diff %s...HEAD. Read other files only to confirm a finding.\n' "$base" "$base"
@@ -142,12 +145,12 @@ case $verb in
       printf '3. Read each file in %s when the directory exists. These are the comments of the earlier review rounds.\n' "$history"
       printf '4. Change no file, and run no command that writes.\n'
       printf 'Give the verdict "correct" when the diff adds no defect, else "incorrect". Each finding has a title that starts with its tag [P0] to [P3], a body that names the input that gives the wrong result, the priority as an integer from 0 to 3, the file path from the repository root, and the first and last line.\n'
-    } > "$prefix.prompt"
+    } > "$prefix.prompt" || sf_storage "cannot write $prefix.prompt"
     turn review "$(sf_uuid)" "$worktree" "$prefix.prompt" "$prefix" "$model" "$effort" --json-schema "$(cat "$schema")" "$@"
     ;;
   stop)
     [ $# -ge 1 ] || sf_usage "$usage"
-    sf_stop "$1"
+    sf_stop "$(sf_abs "$1")"
     ;;
   *) sf_usage "$usage" ;;
 esac
