@@ -45,6 +45,7 @@ while :; do
   if [ -n "$report_file" ]; then
     n=$(sed -n 's/^REPORT: *\([0-9]\{1,9\}\) *$/\1/p' "$report_file" 2> /dev/null | head -n 1)
     [ "${n:-0}" -gt "$seen" ] && report "done" 0
+    status && [ "$x" = 143 ] && report stopped 0 "$x"
   elif status; then
     [ "$x" = 143 ] && report stopped 0 "$x"
     report "done" 0 "$x"

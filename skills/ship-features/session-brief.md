@@ -67,7 +67,7 @@ Below these lines, give the evidence of the status:
 
 `{{workflow line}}` is "Follow the section "{{workflow}}" of `{{rules.file}}` from its start to the open pull request." With `workflow` null it is "Plan the slice, build it with tests, push the branch with `git push {{base.remote}} HEAD:refs/heads/{{branch}}` and open a pull request against `{{base.branch}}`. One pull request is one change that the code on the base branch survives."
 
-With the runner `desktop`, "Setup" is: "Your worktree is the worktree of this session. Do no work on the slice before the message `GO`. Now run the setup below, write the report of the return contract with `STATUS: waiting`, and end the turn." followed by `sub_session.setup`.
+With the runner `desktop`, "Setup" is: "Your worktree is the worktree of this session. Now only write the report of the return contract with `REPORT: 1` and `STATUS: waiting`, and end the turn. Do no other work before the message `GO`, which brings the setup."
 
 ## Replacement setup
 
@@ -94,7 +94,9 @@ For the runner `desktop`, step 2 sends this message when the slice gets a place 
 ```markdown
 GO: start slice {{id}}.
 
-Run `git fetch {{base.remote}} {{base.branch}}` and `git checkout --no-track -B {{branch}} {{base.remote}}/{{base.branch}}` in your worktree. When one of the two fails, change nothing and report `blocked` with the output. Else `{{branch}}` is your branch, which starts at the tip of `{{base.remote}}/{{base.branch}}`. Stay on it in this worktree, and work on the task of your brief.
+Run `git fetch {{base.remote}} {{base.branch}}` and `git checkout --no-track -B {{branch}} {{base.remote}}/{{base.branch}}` in your worktree. When one of the two fails, change nothing and report `blocked` with the output. Else `{{branch}}` is your branch, which starts at the tip of `{{base.remote}}/{{base.branch}}`. Stay on it in this worktree. Run the setup below on this checkout, then work on the task of your brief.
+
+{{sub_session.setup, or "No setup."}}
 ```
 
 **Approval of a gate**

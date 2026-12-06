@@ -160,6 +160,9 @@ expect $? 0 "$tmp/out" "done" "a new report while wait.sh runs"
 rm "$r"
 sh "$wait_sh" --report "$r" 0 "$p" "$old" 1 0 "$tmp/my wt" > "$tmp/out"
 expect $? 1 "$tmp/out" timeout "no report file yet"
+echo 143 > "$p.exit"
+sh "$wait_sh" --report "$r" 0 "$p" "$old" 1 0 "$tmp/my wt" > "$tmp/out"
+expect $? 0 "$tmp/out" stopped "a Desktop turn that the stop step ended"
 
 start=$(date +%s)
 sh "$wait_sh" "$tmp/run/never" "$start" 2 0 > "$tmp/out"

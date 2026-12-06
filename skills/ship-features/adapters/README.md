@@ -43,13 +43,13 @@ A verb that runs an agent writes these files. The directory of the out prefix is
 | `<out prefix>.errors` | One line for each error of the agent. Empty after a clean run. A failed write of a line gives the exit 70 |
 | `<out prefix>.review.json` | `review` only, and only when the result passes [review.jq](../schemas/review.jq), the check of [review.schema.json](../schemas/review.schema.json). An invalid result writes a line to `.errors` and no `review.json`, and the exit is not 0. A failed write of a valid result, also to a directory at the path, gives the exit 70 |
 | `<out prefix>.result.json` | Atomic. The result object, written before `.exit` |
-| `<out prefix>.exit` | Atomic. The exit status of the agent, 143 when KILL of `stop` ended the agent (status 137, and `.kill` has `KILL`), or 70 when the adapter could not write a file of this table. Only the adapter writes it, and it writes it last |
+| `<out prefix>.exit` | Atomic. The exit status of the agent, 143 when KILL of `stop` ended the agent (status 137, and `.kill` has `KILL`), or 70 when the adapter could not write a file of this table. Only the adapter writes it, and it writes it last. For the runner `desktop`, only the stop step of [desktop.md](desktop.md) writes it |
 
 The result object has `verb`, `agent`, `exit`, `limit`, `errors` (the line count of `.errors`), `out_prefix`, `session` and `failed`, the list of files that the adapter could not write, one path for each item. `limit` is true when `.log` or `.errors` shows a usage limit, a session limit or a rate limit. `.errors` has the error messages of the agent output too, such as each item of `errors` of a Claude result. The adapter prints the result after it wrote `.exit`. When the write of `.exit` fails, the printed result has the exit 70 and names `.exit` in `failed`.
 
 When `.exit` exists, each other file of the verb exists. [wait.sh](../scripts/wait.sh) reads these files and gives `done`, `stopped`, `dead`, `not_started`, `stalled`, `timeout` or `unknown`. `dead` means that the agent and the adapter shell ended without `.exit`. A zombie process, which ended and was not reaped, counts as ended. `unknown` means that `kill -0` finds a pid of the file alive, and the one `ps` read of its state and its start fails or gives no start. Then `wait.sh` cannot tell whether the agent still runs.
 
-`wait.sh --report <report file> <report seen> <out prefix> ...` is the wait of the runner `desktop`. It gives `done` when the first `REPORT: <n>` line of the report file has a number above `<report seen>`, and reads no `.pid` and no `.exit`. `stalled` and `timeout` work as above.
+`wait.sh --report <report file> <report seen> <out prefix> ...` is the wait of the runner `desktop`. It gives `done` when the first `REPORT: <n>` line of the report file has a number above `<report seen>`, and `stopped` when `<out prefix>.exit` is 143, which the stop step of [desktop.md](desktop.md) writes. It reads no `.pid`. `stalled` and `timeout` work as above.
 
 ## Review result
 

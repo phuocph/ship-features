@@ -821,24 +821,6 @@
   },
   "then": {
     "properties": {
-      "models": {
-        "properties": {
-          "orchestrator": {
-            "properties": {
-              "agent": {
-                "const": "claude"
-              }
-            }
-          },
-          "sub_session": {
-            "properties": {
-              "agent": {
-                "const": "claude"
-              }
-            }
-          }
-        }
-      },
       "slices": {
         "additionalProperties": {
           "if": {
@@ -859,6 +841,38 @@
             "properties": {
               "session_id": {
                 "type": "string"
+              }
+            }
+          }
+        }
+      }
+    },
+    "if": {
+      "required": [
+        "dry_run"
+      ],
+      "properties": {
+        "dry_run": {
+          "const": false
+        }
+      }
+    },
+    "then": {
+      "properties": {
+        "models": {
+          "properties": {
+            "orchestrator": {
+              "properties": {
+                "agent": {
+                  "const": "claude"
+                }
+              }
+            },
+            "sub_session": {
+              "properties": {
+                "agent": {
+                  "const": "claude"
+                }
               }
             }
           }
