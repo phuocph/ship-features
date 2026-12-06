@@ -1,0 +1,27 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "ship-features review",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["verdict", "explanation", "findings"],
+  "properties": {
+    "verdict": { "type": "string", "enum": ["correct", "incorrect"] },
+    "explanation": { "type": "string" },
+    "findings": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["title", "body", "priority", "file", "start_line", "end_line"],
+        "properties": {
+          "title": { "type": "string" },
+          "body": { "type": "string" },
+          "priority": { "type": ["integer", "null"], "minimum": 0, "maximum": 3 },
+          "file": { "type": "string" },
+          "start_line": { "type": "integer", "minimum": 1 },
+          "end_line": { "type": "integer", "minimum": 1 }
+        }
+      }
+    }
+  }
+}

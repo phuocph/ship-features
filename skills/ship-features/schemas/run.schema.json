@@ -1,0 +1,529 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "ship-features ledger (run.json)",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "version": {
+      "const": 2
+    },
+    "run_id": {
+      "type": "string",
+      "pattern": "^[0-9]{8}-[0-9]{4}-[0-9a-f]{4}$"
+    },
+    "started_at": {
+      "type": "string"
+    },
+    "ended_at": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "orchestrator_session": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "agent": {
+      "type": "string"
+    },
+    "dry_run": {
+      "type": "boolean"
+    },
+    "pause": {
+      "oneOf": [
+        {
+          "type": "null"
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "reason": {
+              "enum": [
+                "reviewer_quota",
+                "review_failed",
+                "reviewer_mismatch",
+                "session_model_mismatch",
+                "agent_quota"
+              ]
+            },
+            "slice": {
+              "type": "string"
+            },
+            "pr": {
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "since": {
+              "type": "string"
+            },
+            "detail": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "reason",
+            "slice",
+            "since"
+          ]
+        }
+      ]
+    },
+    "watchdog_pid": {
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "merge": {
+      "type": "boolean"
+    },
+    "hammer": {
+      "type": "boolean"
+    },
+    "config": {
+      "$ref": "config.schema.json"
+    },
+    "models": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "orchestrator": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "agent": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "model": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "effort": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "confirmed": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "agent",
+            "model",
+            "effort",
+            "confirmed"
+          ]
+        },
+        "sub_session": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "agent": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "model": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "effort": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "confirmed": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "agent",
+            "model",
+            "effort",
+            "confirmed"
+          ]
+        },
+        "reviewer": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "agent": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "model": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "effort": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "confirmed": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "agent",
+            "model",
+            "effort",
+            "confirmed"
+          ]
+        }
+      },
+      "required": [
+        "orchestrator",
+        "sub_session",
+        "reviewer"
+      ]
+    },
+    "requested": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "order": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "answers": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "slice": {
+            "type": "string"
+          },
+          "question": {
+            "type": "string"
+          },
+          "answer": {
+            "type": "string"
+          },
+          "source": {
+            "enum": [
+              "user",
+              "proposal",
+              "deferred",
+              "pending"
+            ]
+          }
+        },
+        "required": [
+          "slice",
+          "question",
+          "answer",
+          "source"
+        ]
+      }
+    },
+    "slices": {
+      "type": "object",
+      "propertyNames": {
+        "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$"
+      },
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "title": {
+            "type": "string"
+          },
+          "spec": {
+            "type": "string"
+          },
+          "source": {
+            "type": "string"
+          },
+          "needs": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "status": {
+            "enum": [
+              "queued",
+              "waiting",
+              "planning",
+              "building",
+              "reviewing",
+              "approved",
+              "merged",
+              "parked"
+            ]
+          },
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "parked_from": {
+            "enum": [
+              "queued",
+              "waiting",
+              "planning",
+              "building",
+              "reviewing",
+              "approved",
+              null
+            ]
+          },
+          "owner": {
+            "enum": [
+              "orchestrator",
+              "sub_session",
+              null
+            ]
+          },
+          "next": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "session_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "branch": {
+            "type": "string"
+          },
+          "worktree": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "brief": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "slot": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1
+          },
+          "turn": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "out_prefix": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "report_seen": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "no_report_turns": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "wanted_changes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "gates_passed": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "plan_approved": {
+            "type": "boolean"
+          },
+          "plan_rounds": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "pr_count": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1
+          },
+          "pr_branches": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "prs": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "number": {
+                  "type": "integer"
+                },
+                "url": {
+                  "type": "string"
+                },
+                "branch": {
+                  "type": "string"
+                },
+                "base_sha": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "pattern": "^[0-9a-f]{40}$"
+                },
+                "round": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "reviewed_sha": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "pattern": "^[0-9a-f]{40}$"
+                },
+                "verdict": {
+                  "enum": [
+                    "correct",
+                    "incorrect",
+                    null
+                  ]
+                },
+                "approved_sha": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "pattern": "^[0-9a-f]{40}$"
+                },
+                "follow_ups": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "sent_back": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "failed_reviews": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "closed": {
+                  "type": "boolean"
+                },
+                "merged": {
+                  "type": "boolean"
+                },
+                "merge_sha": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "pattern": "^[0-9a-f]{40}$"
+                }
+              },
+              "required": [
+                "number",
+                "url",
+                "branch",
+                "round",
+                "reviewed_sha",
+                "verdict",
+                "approved_sha",
+                "follow_ups",
+                "sent_back",
+                "closed",
+                "merged",
+                "merge_sha"
+              ]
+            }
+          }
+        },
+        "required": [
+          "title",
+          "spec",
+          "needs",
+          "status",
+          "reason",
+          "parked_from",
+          "owner",
+          "next",
+          "session_id",
+          "branch",
+          "worktree",
+          "brief",
+          "slot",
+          "turn",
+          "out_prefix",
+          "report_seen",
+          "wanted_changes",
+          "gates_passed",
+          "plan_approved",
+          "plan_rounds",
+          "pr_count",
+          "pr_branches",
+          "prs"
+        ]
+      }
+    }
+  },
+  "required": [
+    "version",
+    "run_id",
+    "started_at",
+    "ended_at",
+    "orchestrator_session",
+    "agent",
+    "pause",
+    "watchdog_pid",
+    "merge",
+    "hammer",
+    "config",
+    "models",
+    "requested",
+    "order",
+    "answers",
+    "slices"
+  ]
+}

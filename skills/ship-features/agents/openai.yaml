@@ -1,0 +1,5 @@
+interface:
+  display_name: "Ship Features"
+  short_description: "Build spec files into reviewed pull requests"
+policy:
+  allow_implicit_invocation: false

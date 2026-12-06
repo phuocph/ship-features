@@ -1,0 +1,37 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - name: shellcheck
+        run: uvx --from shellcheck-py==0.10.0.1 shellcheck -s sh skills/ship-features/scripts/*.sh skills/ship-features/adapters/*.sh tests/*.sh
+      - name: Example configs
+        run: uvx check-jsonschema==0.33.0 --schemafile skills/ship-features/schemas/config.schema.json examples/*/.ship-features.yml
+      - name: Fixture ledger
+        run: uvx check-jsonschema==0.33.0 --schemafile skills/ship-features/schemas/run.schema.json tests/fixtures/run.json
+      - name: Fixture review
+        run: uvx check-jsonschema==0.33.0 --schemafile skills/ship-features/schemas/review.schema.json tests/fixtures/review.json
+      - name: Plugin manifest
+        run: |
+          if command -v claude > /dev/null; then claude plugin validate --strict . && claude plugin validate --strict .claude-plugin/plugin.json; else echo "claude CLI not on the runner, validate skipped"; fi
+
+  test:
+    strategy:
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Tests
+        run: sh tests/run.sh
