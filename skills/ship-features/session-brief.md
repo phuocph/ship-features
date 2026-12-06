@@ -1,0 +1,150 @@
+# Sub session brief
+
+The orchestrator of [ship-features](SKILL.md) fills the template and saves it as `slice-<id>/brief.md` in the run directory. The file is the prompt of the `start` verb. The messages at the end of this file are the later messages, each sent with the `send` verb from a file `slice-<id>/message-<k>.md`.
+
+Replace each `{{placeholder}}`. Write the brief in English. Keep the text of the spec in its own language. `{{first report number}}` is 1. A replacement session gets the number and the "Setup" of Resume, point 8.
+
+## Template
+
+```markdown
+# Slice {{id}}: {{title}}
+
+An orchestrator session started you with the `ship-features` skill. The user is away for the whole run. The orchestrator answers in place of the user. You run headless: no person reads a question that you ask with a tool, so each question goes through the report.
+
+## Task
+
+Build the slice of the spec below. {{workflow line}} The slice is done when its last pull request is open and the orchestrator has approved it. Merge nothing.
+
+{{the spec: the content of slice-<id>/spec.md without its front matter}}
+
+## Setup
+
+Your worktree is `{{worktree}}`, on the branch `{{branch}}`, which starts at the tip of `{{base.remote}}/{{base.branch}}`. Stay on this branch and work only in this worktree.
+
+{{sub_session.setup, or "No setup."}}
+
+## The orchestrator is the user
+
+- Each gate below waits for the user. At each gate, end the turn with the status `plan_ready` and `STAGE: <gate name>`. The reply of the orchestrator is the reply of the user.
+{{one line for each gate of the config that applies: "- `<name>`: <when>. The orchestrator checks: <the name of each check>."}}
+- A command or a skill that asks the user a question gets the answer from the settled decisions and from `{{rules.file}}`. Put each answer in the report.
+- Commit no change to these paths: {{protected_paths}}. When the slice needs such a change, put the wanted change in the report.
+{{spec.commit_to line: "- In your first commit, add the spec as a new section of `<spec.commit_to>`.", or nothing}}
+{{sub_session.rules, one line for each rule, or nothing}}
+
+## Settled decisions
+
+The user or the spec has decided these points. Follow each one.
+
+{{settled decisions: one line for each, with the question, the answer and the source (user, proposal or deferred)}}
+
+When a "{{spec.headings.scope}}" bullet, a rule of `{{rules.file}}` or the code makes a settled decision impossible, stop and report `blocked`. For a question that this list does not answer, put the question and the answer that you propose in the plan, under "New questions".
+
+## Return contract
+
+Each turn ends with one status. Before the turn ends, write `{{state_dir}}/report.md` in your worktree. Replace the previous content. The orchestrator reads this file and not your final message.
+
+The report starts with these lines:
+
+    REPORT: <{{first report number}} for your first report, then 1 more for each report>
+    STATUS: <plan_ready, pr_open or blocked>
+    SLICE: {{id}}
+    STAGE: <the gate name, for plan_ready only>
+    PR: <URL, then "<k> of <m>", for pr_open only>
+    HEAD: <the full head SHA of the pull request, for pr_open only>
+
+Below these lines, give the evidence of the status:
+
+- `plan_ready` for the first gate. The plan, with one line for each "{{spec.headings.scope}}" bullet. The "New questions" list. The number of pull requests and the branch name of each later pull request, by {{branch.rule}}.
+- `plan_ready` for each other gate. What the gate checks, and each answer that you gave to a question of a command or a skill.
+- `pr_open`. The last lines of the test run on `HEAD`. Each line of the plan with its test evidence. After a review round, each finding with the commit that fixes it. A finding of a logic defect or a data defect also has the test that fails before the fix. For a finding that is false, the request or the input that proves it.
+- `blocked`. What blocks you, what you tried, and the options with the one that you recommend. The report is your question.
+```
+
+`{{workflow line}}` is "Follow the section "{{workflow}}" of `{{rules.file}}` from its start to the open pull request." With `workflow` null it is "Plan the slice, build it with tests, push the branch and open a pull request against `{{base.branch}}`. One pull request is one change that the code on the base branch survives."
+
+## Replacement setup
+
+For a replacement session, "Setup" is: "Stay on the branch `{{branch}}` in `{{worktree}}`. Read `git status` and `git log {{base.remote}}/{{base.branch}}..HEAD` first. Then run the setup below again and continue from that state." followed by `sub_session.setup`.
+
+## Later messages
+
+The first line says what the message is.
+
+**Approval of a gate**
+
+```markdown
+APPROVED: {{gate}} of slice {{id}}.
+
+Answers to your new questions:
+{{one line for each question, or "None."}}
+
+Continue. End the next turn with the status of the return contract.
+```
+
+**Changes to a gate**
+
+```markdown
+CHANGES: {{gate}} of slice {{id}}, round {{plan round}} of 3.
+
+{{one line for each failed check: the check, the section of the rules file or the scope bullet that it breaks, and what the report must have}}
+
+Send the corrected {{gate}} with the status `plan_ready`.
+```
+
+**Review round**
+
+```markdown
+REVIEW: round {{round}} of {{review.max_rounds}} on pull request {{number}}, head {{sha}}. Verdict: {{verdict}}.
+
+The full review is the last comment of the pull request, and the file {{path of the comment file}}.
+
+Fix each finding of this list:
+{{each blocking finding, word for word, with its file and lines}}
+
+For each finding of a logic defect or a data defect, write a test that fails, then write the fix. A fix that changes only style or markup gets a screenshot and no test. Run the tests and push. In the pull request body, change only the rows whose result the fix changes. Then report `pr_open` with the new `HEAD`. When a finding is false, say so in the report with the request or the input that proves it.
+```
+
+**Head of the pull request**
+
+```markdown
+HEAD: pull request {{number}} is not ready for a review.
+
+{{one line for each cause: "The head on GitHub is {{sha}}, and the head of your worktree is {{sha}}." or "Your worktree has changes to tracked files that no commit has: {{paths}}."}}
+
+Commit or discard each change, push, and report `pr_open` with the new `HEAD`.
+```
+
+**Failed checks**
+
+```markdown
+CHECKS: pull request {{number}} has failed checks on head {{sha}}.
+
+{{the name of each failed check}}
+
+Fix the cause, push, and report `pr_open` with the new `HEAD`.
+```
+
+**Rebase**
+
+```markdown
+REBASE: the base branch moved. Pull request {{number}} must start from the new tip.
+
+Run `git fetch {{base.remote}} {{base.branch}}` and `git rebase {{base.remote}}/{{base.branch}}`. Resolve each conflict, run the tests, and push with `git push --force-with-lease`. Then report `pr_open` with the new `HEAD`. When a conflict changes what a commit does, say so in the report.
+```
+
+**Next pull request**
+
+```markdown
+NEXT: pull request {{k}} of {{m}} of slice {{id}} is on `{{base.branch}}`.
+
+Run `git fetch {{base.remote}} {{base.branch}}` and `git switch -c {{branch}} {{base.remote}}/{{base.branch}}`. Run the setup of your brief again. Build pull request {{k + 1}} of the plan. Then report `pr_open`.
+```
+
+**Continue**
+
+```markdown
+CONTINUE: your last turn ended without a new report.
+
+Continue the task from the state of your worktree, then write the report of the return contract.
+```
