@@ -78,10 +78,6 @@ case $verb in
     bin=$(codex_bin) || sf_check_fail codex "${role:?}" "The codex CLI is not on PATH." "Install the Codex CLI, or set SHIP_FEATURES_CODEX to its path."
     "$bin" login status > /dev/null 2>&1 || sf_check_fail codex "$role" "The codex CLI is not signed in." "Run: codex login"
     if [ "$role" = sub ]; then
-      for a in "$@"; do
-        [ "$a" = -- ] && break
-        case $a in -s|--sandbox|--sandbox=*) sf_check_fail codex sub "codex exec resume does not take $a, so send fails." "Give the sandbox as -c sandbox_mode=\"<mode>\" in sub_session.flags.codex." ;; esac
-      done
       sandbox='' approval=''
       while [ $# -gt 0 ]; do
         case $1 in
@@ -95,6 +91,14 @@ case $verb in
       case $sandbox in read-only|workspace-write|danger-full-access) ;; *) sandbox='' ;; esac
       case $approval in untrusted|on-failure|on-request|never) ;; *) approval='' ;; esac
       { [ -n "$sandbox" ] && [ -n "$approval" ]; } || sf_check_fail codex sub "The flags of the sub session do not start with a valid sandbox_mode and approval_policy." "Put -c sandbox_mode=\"<mode>\" -c approval_policy=\"<policy>\" first in sub_session.flags.codex."
+      while [ $# -gt 0 ]; do
+        case $1 in
+          -s*|--sandbox|--sandbox=*|-C*|--cd|--cd=*) sf_check_fail codex sub "codex exec resume does not take $1, so send fails." "Give the sandbox as -c sandbox_mode=\"<mode>\" in sub_session.flags.codex, and no directory." ;;
+          ''|-|--|-[!-]?*|[!-]*) sf_check_fail codex sub "codex start or send takes \"$1\" as an argument of its own." "Give each flag of sub_session.flags.codex as -x <value> or --name <value>, without -- and without an argument alone." ;;
+          -c|--config|-m|--model|-i|--image|-p|--profile) [ $# -ge 2 ] || sf_check_fail codex sub "$1 has no value." "Give $1 a value in sub_session.flags.codex."; shift ;;
+        esac
+        shift
+      done
     fi
     top=$(git -C "$(dirname "$rules")" rev-parse --show-toplevel 2> /dev/null)
     sub_dir=$(git -C "$(dirname "$rules")" rev-parse --show-prefix 2> /dev/null)

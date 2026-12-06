@@ -76,9 +76,7 @@ sf_turn_begin() {
 }
 
 sf_run() {
-  _prefix=$1
-  _input=$2
-  _dir=$3
+  _prefix=$1 _input=$2 _dir=$3
   shift 3
   [ -z "$sf_failed" ] || return 70
   (
@@ -98,7 +96,7 @@ sf_run() {
   fi
   wait "$_child"
   _status=$?
-  if [ "$_status" -ne 0 ] && [ -e "$_prefix.stop" ]; then
+  if [ "$_status" -eq 137 ] && [ -e "$_prefix.stop" ]; then
     _i=0
     while [ ! -s "$_prefix.stop" ] && [ "$_i" -lt 10 ]; do sleep 1; _i=$((_i + 1)); done
     [ "$(cat "$_prefix.stop" 2> /dev/null)" = TERM ] && _status=143
@@ -142,8 +140,7 @@ sf_review_publish() {
 }
 
 sf_finish() {
-  _prefix=$1
-  _status=$2
+  _prefix=$1 _status=$2
   [ -z "$sf_failed" ] || { sf_note "$_prefix" "adapter: cannot write $(printf '%s' "$sf_failed" | tr '\n' ' ')"; _status=70; }
   _errors=$(grep -c . "$_prefix.errors" 2> /dev/null)
   _session=$(jq -c . "$_prefix.session.json" 2> /dev/null)

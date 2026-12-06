@@ -127,6 +127,10 @@ q="$run_dir/slice-one/stop-fail"
 echo ended > "$q.stop"
 SHIP_FEATURES_FAKE_CASE=fail sh "$fake" start "$wt" "$tmp/message.md" m e "$q" > "$tmp/out"
 expect $? 1 "$tmp/out" "" "a failed turn with a stop file and no signal"
+q="$run_dir/slice-one/stop-late"
+echo TERM > "$q.stop"
+SHIP_FEATURES_FAKE_CASE=fail sh "$fake" start "$wt" "$tmp/message.md" m e "$q" > "$tmp/out"
+expect $? 1 "$tmp/out" "" "a turn that failed on its own before the signal"
 
 mkdir -p "$tmp/slow"
 printf '#!/bin/sh\nsleep 2\nexec %s "$@"\n' "$(command -v ps)" > "$tmp/slow/ps"
@@ -175,6 +179,16 @@ wait "$adapter"
 [ "$(cat "$h.exit")" = 143 ] || fail "a stopped turn has exit $(cat "$h.exit"), 143 expected"
 sh "$scripts/wait.sh" "$h" "$(date +%s)" 1 0 > "$tmp/out"
 expect $? 0 "$tmp/out" stopped "wait.sh after stop"
+
+k="$run_dir/slice-one/killed"
+echo ended > "$k.stop"
+SHIP_FEATURES_FAKE_CASE=hang sh "$fake" send "$session" "$wt" "$tmp/message.md" "$k" > /dev/null 2>&1 & adapter=$!
+pids="$pids $adapter"
+wait_for "$k.pid"
+read -r agent _ < "$k.pid"
+kill -9 "$agent"
+wait "$adapter"
+[ "$(cat "$k.exit")" = 137 ] || fail "a turn that another process killed has exit $(cat "$k.exit"), 137 expected"
 
 h2="$run_dir/slice-two/turn-4"
 sh "$fake" stop "$h2" > "$tmp/stop.out" & stopper=$!
@@ -226,6 +240,24 @@ cat > "$stub" <<'SH'
 #!/bin/sh
 case "$1 ${2:-}" in "login status") exit 0 ;; "auth status") echo '{"loggedIn":true}'; exit 0 ;; esac
 [ "$1" = --version ] && { echo "agent 1.0"; exit 0; }
+shape() {
+  want=1 n=0
+  [ "$2" = resume ] && want=2
+  shift
+  [ "$1" = resume ] && shift
+  while [ $# -gt 0 ]; do
+    case $1 in
+      --|-[!-]?*) exit 2 ;;
+      -s|--sandbox|--sandbox=*|-C) [ "$want" = 2 ] && exit 2; shift ;;
+      -c|--config|-m|--model|-i|--image|-p|--profile) [ $# -ge 2 ] || exit 2; shift ;;
+      -?*) ;;
+      *) n=$((n + 1)) ;;
+    esac
+    shift
+  done
+  [ "$n" = "$want" ] || exit 2
+}
+[ "$1" = exec ] && [ "$2" != review ] && shape "$@"
 cat > "$STUB_STDIN"
 printf '%s\n' "$@" > "$STUB_STDIN.args"
 printf '{"type":"system","subtype":"init","session_id":"s-1","model":"m-1","cwd":"%s"}\n' "$(pwd -P)"
@@ -245,6 +277,8 @@ mkdir -p "$sessions"
 } > "$sessions/rollout-x-t-1.jsonl"
 printf '%s\n' '{"type":"session_meta","payload":{"id":"t-2","parent_thread_id":"t-1"}}' \
   '{"payload":{"type":"thread_settings_applied","thread_settings":{"model":"gpt-b","reasoning_effort":"low"}}}' > "$sessions/rollout-y-t-2.jsonl"
+printf '%s\n' '{"type":"session_meta","payload":{"id":"t-9","parent_thread_id":"t-8"}}' \
+  '{"payload":{"type":"thread_settings_applied","thread_settings":{"model":"gpt-z","reasoning_effort":"minimal"}}}' > "$sessions/rollout-w-t-9.jsonl"
 stubbed() { env CODEX_HOME="$tmp/codex-home" CLAUDE_CONFIG_DIR="$tmp/claude-home" SHIP_FEATURES_CODEX="$stub" SHIP_FEATURES_CLAUDE="$stub" "$@"; }
 schema_text=$(cat "$skill/schemas/review.schema.json")
 tools='Read,Grep,Glob,Bash(git diff:*),Bash(git log:*),Bash(git show:*),Bash(git merge-base:*),Bash(git status:*)'
@@ -285,6 +319,10 @@ for agent in claude codex; do
   jq -e --arg f "$q4.errors" '.failed | index($f)' "$tmp/out" > /dev/null || fail "$agent result does not name $q4.errors: $(cat "$tmp/out")"
 done
 jq -e '.model == "m-1"' "$run_dir/slice-cli/claude-review.session.json" > /dev/null || fail "claude review model"
+stubbed STUB_STDIN="$tmp/claude-review-2.in" SHIP_FEATURES_REVIEW_HISTORY=var/rounds sh "$skill/adapters/claude.sh" review "$wt" upstream/release m-x e-x "$run_dir/slice-cli/claude-review-2" docs/RULES.md '## Checks' > "$tmp/out" || fail "claude review with other inputs: $(cat "$tmp/out")"
+for want in 'git diff upstream/release...HEAD' 'the section "## Checks" of docs/RULES.md' 'each file in var/rounds'; do
+  grep -q -F -- "$want" "$tmp/claude-review-2.in" || fail "claude review prompt lacks: $want"
+done
 jq -e '.model == "gpt-a" and .effort == "high" and .threads == [{model: "gpt-a", effort: "high"}, {model: "gpt-b", effort: "low"}]' "$run_dir/slice-cli/codex-review.session.json" > /dev/null || fail "codex review threads: $(cat "$run_dir/slice-cli/codex-review.session.json")"
 mkdir "$sessions/rollout-z-t-3.jsonl"
 q5="$run_dir/slice-cli/codex-review-2"
@@ -331,7 +369,23 @@ check 1 codex sub AGENTS.md -m 'x sandbox_mode=danger-full-access' -c 'approval_
 check 1 codex sub AGENTS.md -m -c 'sandbox_mode="workspace-write"' -c 'approval_policy="never"'
 check 0 codex sub AGENTS.md -c 'sandbox_mode="workspace-write"' -c 'approval_policy="never"' -m gpt-x
 check 1 codex sub AGENTS.md -c 'sandbox_mode="workspace-write"' -c 'approval_policy="never"' -s workspace-write
-check 0 codex sub AGENTS.md -c 'sandbox_mode="workspace-write"' -c 'approval_policy="never"' -- -s
+check 1 codex sub AGENTS.md -c 'sandbox_mode="workspace-write"' -c 'approval_policy="never"' -- -s
+check 1 codex sub AGENTS.md -c 'sandbox_mode="workspace-write"' -c 'approval_policy="never"' -sworkspace-write
+check 1 codex sub AGENTS.md -c 'sandbox_mode="workspace-write"' -c 'approval_policy="never"' extra
+check 1 codex sub AGENTS.md -c 'sandbox_mode="workspace-write"' -c 'approval_policy="never"' -m
+check 1 codex sub AGENTS.md -c 'sandbox_mode="workspace-write"' -c 'approval_policy="never"' -C /tmp
+check 1 codex sub AGENTS.md -c 'sandbox_mode="workspace-write"' -c 'approval_policy="never"' --sandbox=read-only
+for flags in '-m gpt-x' '--json' '-m gpt-x -c a=b' '-- -s' '-sworkspace-write' 'extra' '-m' '-C /tmp' '-mgpt-x' '-s workspace-write' '--sandbox=read-only'; do
+  set -- -c 'sandbox_mode="workspace-write"' -c 'approval_policy="never"'
+  for f in $flags; do set -- "$@" "$f"; done
+  env SHIP_FEATURES_CODEX="$stub" sh "$skill/adapters/codex.sh" check sub AGENTS.md "$@" > /dev/null
+  c=$?
+  ok=0
+  stubbed STUB_STDIN="$tmp/link.in" sh "$skill/adapters/codex.sh" start "$wt" tmp/prompt.md default default "$run_dir/slice-cli/link-a" "$@" > /dev/null 2>&1 || ok=1
+  stubbed STUB_STDIN="$tmp/link.in" sh "$skill/adapters/codex.sh" send t-1 "$wt" "$tmp/message.md" "$run_dir/slice-cli/link-b" "$@" > /dev/null 2>&1 || ok=1
+  rm -f "$run_dir"/slice-cli/link-*
+  [ "$c" = "$ok" ] || fail "codex check sub with $flags gives exit $c, and start and send give $ok"
+done
 check 1 codex sub AGENTS.md -- --dangerously-bypass-approvals-and-sandbox
 check 1 codex sub AGENTS.md -c 'sandbox_mode="workspace-write"' -- -c 'approval_policy="never"'
 check 1 codex subb AGENTS.md --dangerously-bypass-approvals-and-sandbox
