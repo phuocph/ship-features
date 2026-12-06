@@ -1,0 +1,21 @@
+config-partial	del(.config.merge)
+deploy-without-ci	.config.deploy.workflow = "Deploy"
+empty-flags	.config.sub_session.flags.codex = []
+history-dir-1	.config.review.history_dir = ""
+history-dir-2	.config.review.history_dir = "."
+history-dir-3	.config.review.history_dir = ".."
+history-dir-4	.config.review.history_dir = "/tmp"
+history-dir-5	.config.review.history_dir = "../x"
+history-dir-6	.config.review.history_dir = "tmp/../x"
+history-dir-7	.config.review.history_dir = "tmp/./x"
+limits-slots	.config.limits.slots = 2
+pr-without-base-sha	del(.slices["order-export"].prs[0].base_sha)
+pr-without-try	del(.slices["order-export"].prs[0].try)
+rules-file-absolute	.config.rules.file = "/abs/AGENTS.md"
+slice-without-no-report-turns	del(.slices["order-export"].no_report_turns)
+slice-without-source	del(.slices["order-export"].source)
+spec-dir-absolute	.config.spec.dir = "/abs/specs"
+backlog-file-absolute	.config.backlog.file = "/abs/backlog.md"
+commit-to-absolute	.config.spec.commit_to = "/abs/specs"
+state-dir-absolute	.config.state_dir = "/work/tmp/ship-features"
+without-probe-launch	del(.probe_launch)

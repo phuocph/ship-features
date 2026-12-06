@@ -550,6 +550,7 @@
         "required": [
           "title",
           "spec",
+          "source",
           "needs",
           "status",
           "reason",

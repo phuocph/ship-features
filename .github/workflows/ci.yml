@@ -25,7 +25,12 @@ jobs:
       - name: Invalid fixtures
         run: |
           status=0
-          for f in tests/fixtures/invalid/*.json; do
+          cases=$(mktemp -d)
+          tab=$(printf '\t')
+          while IFS="$tab" read -r name filter; do
+            jq "$filter" tests/fixtures/run.json > "$cases/run-$name.json" || status=1
+          done < tests/fixtures/run-cases.txt
+          for f in tests/fixtures/invalid/*.json "$cases"/*.json; do
             case $f in */review-*) schema=review ;; *) schema=run ;; esac
             if uvx check-jsonschema==0.33.0 --schemafile "skills/ship-features/schemas/$schema.schema.json" "$f" > /dev/null; then
               echo "the schema accepts $f"
