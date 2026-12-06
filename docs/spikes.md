@@ -102,6 +102,8 @@ A second `mkdir x` after the first one ends exits 1 on uutils too, so the defect
 
 `lock.sh` and `slot.sh` now take a lock or a slot with `ln`. `link(2)` is one system call that fails when the path exists, and the file has the full owner JSON from the moment it exists. `set -C` also passed, but it creates the file empty and writes the owner after, so a reader can see a lock without an owner. `ln` into an existing directory creates the link inside the directory, so both scripts stop with exit 70 when a directory is at the path. With the old scripts, `lock_test.sh` and `slot_test.sh` fail in round 0 in `ubuntu:26.04`. With the new scripts, `tests/run.sh` passes 5 runs of 5 in `ubuntu:26.04` and in `ubuntu:24.04`, and 3 of 3 on macOS. CI runs the tests on `ubuntu-latest`, `ubuntu-24.04` and `macos-latest`.
 
+The first review of the pull request found more races of the files: a release or a break that removes the lock of the next owner, and locks in a `state_dir` that `--config` can move. The scripts now keep each lease, lock, slot, probe and session as a git ref under `refs/ship-features/` of the common git directory, and change it with one `git update-ref --stdin` transaction that names the old value. [ledger.md](../skills/ship-features/ledger.md#coordination) has the rules. Each test of a race holds one process at a named point with `SHIP_FEATURES_TEST_PAUSE_DIR`, runs the other process, and then lets the first one go on, so the order is the same in each run. Each test was proven once against a copy of the scripts with the guard removed, and failed there.
+
 ## Real calls
 
 | # | Agent | Command | Purpose | Result |

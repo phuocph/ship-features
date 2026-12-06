@@ -1,122 +1,101 @@
 #!/bin/sh
 set -u
 
-usage='usage: lock.sh acquire|release <state_dir> <name> <run id> | lock.sh status|break <state_dir> <name>'
+usage='usage: lock.sh acquire|release <state_dir> <name> <run id> <session id> | lock.sh status|break <state_dir> <name>'
 
-die() { echo "$usage" >&2; exit 64; }
+here=$(cd "$(dirname "$0")" && pwd)
+. "$here/coord.sh"
 
-now() { date -u +%Y-%m-%dT%H:%M:%SZ; }
-
-owner_of() {
-  if [ -f "$1" ]; then jq -c . "$1" 2>/dev/null || echo null; else echo null; fi
-}
-
-no_dir() {
-  [ ! -d "$1" ] || { echo "lock.sh: $1 is a directory" >&2; exit 70; }
-}
-
-take() {
-  tmp="$state_dir/locks/.$name.$$"
-  printf '%s\n' "$2" > "$tmp" || exit 70
-  if ln "$tmp" "$1" 2> /dev/null; then rm -f "$tmp"; return 0; fi
-  rm -f "$tmp"
-  return 1
-}
-
-older_than_a_minute() {
-  [ -n "$(find "$1" -maxdepth 0 -mmin +1 2>/dev/null)" ]
-}
-
-is_stale() {
-  owner=$(owner_of "$1")
-  [ "$owner" != null ] || return 0
-  run=$(printf '%s' "$owner" | jq -r '.run_id // empty')
-  ledger="$state_dir/runs/$run/run.json"
-  [ -n "$run" ] || return 0
-  [ -f "$ledger" ] || return 0
-  jq -e '.ended_at != null' "$ledger" > /dev/null 2>&1
-}
-
-status_json() {
-  if [ ! -f "$1" ]; then
-    jq -nc --arg n "$name" '{lock: $n, locked: false, owner: null, stale: false}'
-    return
-  fi
-  if is_stale "$1"; then stale=true; else stale=false; fi
-  jq -nc --arg n "$name" --argjson o "$(owner_of "$1")" --argjson s "$stale" '{lock: $n, locked: true, owner: $o, stale: $s}'
-}
-
-[ $# -ge 3 ] || die
+[ $# -ge 3 ] || sf_usage "$usage"
 verb=$1
 state_dir=$2
 name=$3
-case $name in ''|*/*|.*) die ;; esac
-lock="$state_dir/locks/$name"
+sf_slug "$name" || sf_usage "$usage"
+case $verb in
+  acquire|release) [ $# -eq 5 ] || sf_usage "$usage"; run_id=$4; session=$5; sf_slug "$run_id" || sf_usage "$usage" ;;
+  status|break) [ $# -eq 3 ] || sf_usage "$usage" ;;
+  *) sf_usage "$usage" ;;
+esac
+sf_coord_init "$state_dir"
+ref="refs/ship-features/locks/$name"
+
+owner_of() {
+  owner=null
+  oid=$(sf_oid "$ref") || return 1
+  owner=$(sf_read "$oid")
+  [ -n "$owner" ] || owner=null
+  return 0
+}
+
+state_of() {
+  [ "$1" != null ] || { echo unknown; return 0; }
+  sf_ledger_state "$(printf '%s' "$1" | jq -r '.ledger // empty')" ""
+}
+
+out() {
+  jq -nc --arg r "$1" --arg n "$name" --argjson o "$2" '{result: $r, lock: $n, owner: $o}'
+}
 
 case $verb in
   acquire)
-    [ $# -eq 4 ] || die
-    run_id=$4
-    mkdir -p "$state_dir/locks" || exit 70
-    no_dir "$lock"
-    if take "$lock" "$(jq -nc --arg r "$run_id" --arg t "$(now)" '{run_id: $r, since: $t}')"; then
-      jq -nc --arg n "$name" --argjson o "$(owner_of "$lock")" '{result: "acquired", lock: $n, owner: $o}'
+    sf_require_lease "$run_id" "$session"
+    new=$(jq -nc --arg r "$run_id" --arg s "$session" --arg l "$(sf_ledger_path "$run_id")" --arg t "$(sf_now)" '{run_id: $r, session: $s, ledger: $l, since: $t}')
+    blob=$(sf_blob "$new") || sf_storage "cannot write the owner of lock $name"
+    if sf_txn "$(sf_lease_verify "$run_id")
+create $ref $blob
+"; then
+      out acquired "$new"
       exit 0
     fi
-    owner=$(owner_of "$lock")
-    if [ "$(printf '%s' "$owner" | jq -r '.run_id // empty')" = "$run_id" ]; then
-      jq -nc --arg n "$name" --argjson o "$owner" '{result: "held", lock: $n, owner: $o}'
-      exit 0
+    sf_require_lease "$run_id" "$session"
+    if owner_of; then
+      if [ "$(printf '%s' "$owner" | jq -r '.run_id // empty')" = "$run_id" ]; then out held "$owner"; exit 0; fi
+      out taken "$owner"
+      exit 1
     fi
-    jq -nc --arg n "$name" --argjson o "$owner" '{result: "taken", lock: $n, owner: $o}'
-    exit 1
+    sf_storage "lock $name: $(sf_last_error)"
     ;;
   release)
-    [ $# -eq 4 ] || die
-    run_id=$4
-    if [ ! -f "$lock" ]; then
-      jq -nc --arg n "$name" '{result: "absent", lock: $n}'
+    sf_require_lease "$run_id" "$session"
+    owner_of || { out absent null; exit 0; }
+    [ "$(printf '%s' "$owner" | jq -r '.run_id // empty')" = "$run_id" ] || { out not_owner "$owner"; exit 1; }
+    seen=$oid
+    sf_pause release
+    if sf_txn "$(sf_lease_verify "$run_id")
+delete $ref $seen
+"; then
+      out released "$owner"
       exit 0
     fi
-    owner=$(owner_of "$lock")
-    if [ "$(printf '%s' "$owner" | jq -r '.run_id // empty')" = "$run_id" ]; then
-      rm -f "$lock"
-      jq -nc --arg n "$name" '{result: "released", lock: $n}'
-      exit 0
-    fi
-    jq -nc --arg n "$name" --argjson o "$owner" '{result: "not_owner", lock: $n, owner: $o}'
-    exit 1
+    sf_require_lease "$run_id" "$session"
+    owner_of || { out absent null; exit 0; }
+    [ "$oid" != "$seen" ] && { out not_owner "$owner"; exit 1; }
+    sf_storage "lock $name: $(sf_last_error)"
     ;;
   status)
-    [ $# -eq 3 ] || die
-    status_json "$lock"
+    owner_of || { jq -nc --arg n "$name" '{lock: $n, locked: false, owner: null, state: null, stale: false}'; exit 0; }
+    state=$(state_of "$owner")
+    jq -nc --arg n "$name" --argjson o "$owner" --arg s "$state" '{lock: $n, locked: true, owner: $o, state: $s, stale: ($s == "stale")}'
     ;;
   break)
-    [ $# -eq 3 ] || die
-    guard="$state_dir/locks/.$name.break"
-    mkdir -p "$state_dir/locks" || exit 70
-    no_dir "$lock"
-    no_dir "$guard"
-    if ! take "$guard" "$$"; then
-      if older_than_a_minute "$guard"; then rm -f "$guard"; take "$guard" "$$" || exit 75; else
-        jq -nc --arg n "$name" '{result: "busy", lock: $n}'
-        exit 1
-      fi
+    owner_of || { out absent null; exit 0; }
+    state=$(state_of "$owner")
+    if [ "$state" != stale ]; then
+      jq -nc --arg n "$name" --argjson o "$owner" --arg s "$state" '{result: "refused", lock: $n, owner: $o, state: $s}'
+      exit 1
     fi
-    if [ ! -f "$lock" ]; then
-      rm -f "$guard"
-      jq -nc --arg n "$name" '{result: "absent", lock: $n}'
+    seen=$oid
+    sf_pause break
+    if sf_txn "delete $ref $seen
+"; then
+      out broken "$owner"
       exit 0
     fi
-    owner=$(owner_of "$lock")
-    if is_stale "$lock"; then
-      rm -f "$lock" "$guard"
-      jq -nc --arg n "$name" --argjson o "$owner" '{result: "broken", lock: $n, owner: $o}'
-      exit 0
+    owner_of || { out absent null; exit 0; }
+    if [ "$oid" != "$seen" ]; then
+      jq -nc --arg n "$name" --argjson o "$owner" '{result: "refused", lock: $n, owner: $o, state: "changed"}'
+      exit 1
     fi
-    rm -f "$guard"
-    jq -nc --arg n "$name" --argjson o "$owner" '{result: "refused", lock: $n, owner: $o, stale: false}'
-    exit 1
+    sf_storage "lock $name: $(sf_last_error)"
     ;;
-  *) die ;;
 esac
