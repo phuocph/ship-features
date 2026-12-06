@@ -65,7 +65,8 @@
                 "reviewer_mismatch",
                 "session_model_mismatch",
                 "agent_quota",
-                "deploy_failed"
+                "deploy_failed",
+                "github_unreadable"
               ]
             },
             "slice": {
@@ -99,6 +100,31 @@
       "type": "integer",
       "minimum": 0
     },
+    "probe_launch": {
+      "oneOf": [
+        {
+          "type": "null"
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "out_prefix": {
+              "type": "string",
+              "minLength": 1
+            },
+            "out_started": {
+              "type": "integer",
+              "minimum": 0
+            }
+          },
+          "required": [
+            "out_prefix",
+            "out_started"
+          ]
+        }
+      ]
+    },
     "merge": {
       "type": "boolean"
     },
@@ -106,7 +132,14 @@
       "type": "boolean"
     },
     "config": {
-      "$ref": "config.schema.json"
+      "allOf": [
+        {
+          "$ref": "config.schema.json"
+        },
+        {
+          "$ref": "#/$defs/resolved_config"
+        }
+      ]
     },
     "models": {
       "type": "object",
@@ -438,6 +471,10 @@
                   "type": "integer",
                   "minimum": 0
                 },
+                "cap_base": {
+                  "type": "integer",
+                  "minimum": 0
+                },
                 "try": {
                   "type": "integer",
                   "minimum": 0
@@ -495,6 +532,7 @@
                 "branch",
                 "round",
                 "try",
+                "cap_base",
                 "reviewed_sha",
                 "verdict",
                 "approved_sha",
@@ -502,7 +540,9 @@
                 "sent_back",
                 "closed",
                 "merged",
-                "merge_sha"
+                "merge_sha",
+                "base_sha",
+                "failed_reviews"
               ]
             }
           }
@@ -624,6 +664,7 @@
     "agent",
     "pause",
     "probe",
+    "probe_launch",
     "merge",
     "hammer",
     "config",
@@ -633,5 +674,142 @@
     "answers",
     "slices",
     "failures"
-  ]
+  ],
+  "$defs": {
+    "resolved_config": {
+      "required": [
+        "base",
+        "state_dir",
+        "worktree_dir",
+        "spec",
+        "backlog",
+        "rules",
+        "workflow",
+        "gates",
+        "branch",
+        "sub_session",
+        "protected_paths",
+        "review",
+        "merge",
+        "ci",
+        "deploy",
+        "preflight",
+        "limits",
+        "notify",
+        "report"
+      ],
+      "properties": {
+        "base": {
+          "required": [
+            "remote",
+            "branch"
+          ]
+        },
+        "spec": {
+          "required": [
+            "dir",
+            "headings",
+            "commit_to"
+          ],
+          "properties": {
+            "headings": {
+              "required": [
+                "scope",
+                "out_of_scope",
+                "needs",
+                "open_questions",
+                "proposal",
+                "evidence"
+              ]
+            }
+          }
+        },
+        "backlog": {
+          "required": [
+            "file",
+            "built"
+          ]
+        },
+        "rules": {
+          "required": [
+            "file"
+          ]
+        },
+        "branch": {
+          "required": [
+            "rule"
+          ]
+        },
+        "sub_session": {
+          "required": [
+            "setup",
+            "rules",
+            "flags"
+          ]
+        },
+        "review": {
+          "required": [
+            "rules_heading",
+            "history_dir",
+            "blocking",
+            "max_rounds",
+            "target_rounds",
+            "flags"
+          ]
+        },
+        "merge": {
+          "required": [
+            "enabled",
+            "method",
+            "delete_branch",
+            "user_items"
+          ]
+        },
+        "ci": {
+          "required": [
+            "workflow",
+            "limit_minutes"
+          ]
+        },
+        "deploy": {
+          "required": [
+            "workflow",
+            "start_limit_minutes",
+            "limit_minutes",
+            "guard"
+          ],
+          "properties": {
+            "guard": {
+              "required": [
+                "paths",
+                "rules",
+                "schema_file"
+              ]
+            }
+          }
+        },
+        "preflight": {
+          "required": [
+            "commands"
+          ]
+        },
+        "limits": {
+          "required": [
+            "parallel",
+            "stall_minutes"
+          ]
+        },
+        "notify": {
+          "required": [
+            "command"
+          ]
+        },
+        "report": {
+          "required": [
+            "language"
+          ]
+        }
+      }
+    }
+  }
 }

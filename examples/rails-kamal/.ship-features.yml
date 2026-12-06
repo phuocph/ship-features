@@ -99,7 +99,7 @@ limits:
   stall_minutes: 20
 
 notify:
-  command: "osascript -e 'display notification \"{text}\" with title \"ship-features\"'"
+  command: "osascript -e 'on run argv' -e 'display notification (item 1 of argv) with title \"ship-features\"' -e 'end run' \"$1\""
 
 report:
   language: vi
