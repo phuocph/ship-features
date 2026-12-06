@@ -51,7 +51,7 @@ Each turn ends with one status. Before the turn ends, write `{{state_dir}}/repor
 The report starts with these lines:
 
     REPORT: <{{first report number}} for your first report, then 1 more for each report>
-    STATUS: <plan_ready, pr_open or blocked>
+    STATUS: <plan_ready, pr_open, blocked, or waiting before the message GO>
     SLICE: {{id}}
     STAGE: <the gate name, for plan_ready only>
     PR: <URL, then "<k> of <m>", for pr_open only>
@@ -67,7 +67,7 @@ Below these lines, give the evidence of the status:
 
 `{{workflow line}}` is "Follow the section "{{workflow}}" of `{{rules.file}}` from its start to the open pull request." With `workflow` null it is "Plan the slice, build it with tests, push the branch with `git push {{base.remote}} HEAD:refs/heads/{{branch}}` and open a pull request against `{{base.branch}}`. One pull request is one change that the code on the base branch survives."
 
-With the runner `desktop`, "Setup" starts with the line of **Branch** in [desktop.md](adapters/desktop.md).
+With the runner `desktop`, "Setup" is: "Your worktree is the worktree of this session. Do no work on the slice before the message `GO`. Now run the setup below, write the report of the return contract with `STATUS: waiting`, and end the turn." followed by `sub_session.setup`.
 
 ## Replacement setup
 
@@ -86,6 +86,16 @@ Act on the pending message first.
 ## Later messages
 
 The first line says what the message is. In a later message, `{{branch}}` is the branch of the current pull request.
+
+**Go**
+
+For the runner `desktop`, step 2 sends this message when the slice gets a place under the parallel cap.
+
+```markdown
+GO: start slice {{id}}.
+
+Run `git fetch {{base.remote}} {{base.branch}}` and `git checkout --no-track -B {{branch}} {{base.remote}}/{{base.branch}}` in your worktree. When one of the two fails, change nothing and report `blocked` with the output. Else `{{branch}}` is your branch, which starts at the tip of `{{base.remote}}/{{base.branch}}`. Stay on it in this worktree, and work on the task of your brief.
+```
 
 **Approval of a gate**
 

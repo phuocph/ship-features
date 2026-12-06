@@ -838,6 +838,31 @@
             }
           }
         }
+      },
+      "slices": {
+        "additionalProperties": {
+          "if": {
+            "required": [
+              "status"
+            ],
+            "properties": {
+              "status": {
+                "enum": [
+                  "planning",
+                  "building",
+                  "reviewing"
+                ]
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "session_id": {
+                "type": "string"
+              }
+            }
+          }
+        }
       }
     }
   }
