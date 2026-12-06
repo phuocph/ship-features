@@ -35,21 +35,23 @@ codex plugin add ship-features@ship-features
 
 Call it with `$ship-features:ship-features <spec path or slice>` and `$ship-features:to-slice <request>`.
 
+**A run merges each approved pull request by default.** See [Config](#config) before the first run.
+
 Each tool needs `git`, `gh` (signed in), `jq` and a POSIX `sh`. The reviewer agent can differ from the main agent, and then its CLI must be signed in too.
 
 ## Config
 
-Add `.ship-features.yml` to the root of the repository and commit it. The smallest config gives a sub session the permissions to commit and push:
+Add `.ship-features.yml` to the root of the repository and commit it. The smallest config gives a sub session the permissions to commit and push. [adapters/README.md](skills/ship-features/adapters/README.md#permission-flags) has a working value for each agent:
 
 ```yaml
 sub_session:
   flags:
-    claude: ["--permission-mode", "acceptEdits", "--allowedTools", "Bash(git:*),Bash(gh:*)"]
+    <agent>: ["<flag>", "<value>"]
 ```
 
 [config.md](skills/ship-features/config.md) is the reference of each key. [examples/](examples/) has a minimal config and the config of a Rails project that deploys with Kamal.
 
-A run merges nothing unless `merge.enabled` is true or the call has `--merge`.
+**A run merges by default.** `merge.enabled` is true by default, so a run merges each approved pull request into the base branch. When the config has `deploy.workflow`, each merge also deploys. Set `merge.enabled: false` in the config, or call the skill with `--no-merge`, to leave each pull request open. The first line of the preflight message says whether the run merges.
 
 ## What a run sends to a model provider
 

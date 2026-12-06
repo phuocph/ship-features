@@ -2,13 +2,15 @@
 
 `.ship-features.yml` is in the root of the repository that uses [ship-features](SKILL.md), and it is committed. Preflight reads it from the base branch, fills each default of this file, checks it against [config.schema.json](schemas/config.schema.json), and writes the result to `config` of the ledger. An unknown key or a wrong type stops preflight. Each path is relative to the main checkout.
 
-The smallest config has the flags of the sub session:
+The smallest config has the flags of the sub session for the main agent. [adapters/README.md](adapters/README.md#permission-flags) has a working value for each agent:
 
 ```yaml
 sub_session:
   flags:
-    claude: ["--permission-mode", "acceptEdits", "--allowedTools", "Bash(git:*),Bash(gh:*)"]
+    <agent>: ["<flag>", "<value>"]
 ```
+
+A run merges each approved pull request by default. Set `merge.enabled: false` to leave each pull request open for the user.
 
 ## Keys
 
@@ -35,15 +37,16 @@ sub_session:
 | `review.blocking` | `[0, 1]` | The priorities that block an approval |
 | `review.max_rounds`, `review.target_rounds` | 10, 3 | The cap and the target of rounds for one pull request |
 | `review.flags.<agent>` | the read-only flags of the adapter | The CLI flags of a review session |
-| `merge.enabled` | false | The run merges each approved pull request. `--merge` and `--no-merge` change it for one run |
+| `merge.enabled` | true | The run merges each approved pull request. `--merge` and `--no-merge` change it for one run. The first line of the preflight message says whether the run merges |
 | `merge.method`, `merge.delete_branch` | `squash`, true | How the run merges: `squash`, `merge` or `rebase`, and whether it deletes the remote branch |
 | `merge.user_items` | null | The name of the section of `rules.file` that lists what the user decides before a merge |
 | `ci.workflow`, `ci.limit_minutes` | null, 15 | The GitHub Actions workflow that runs on the base branch after a merge, and its time limit |
-| `deploy.workflow`, `deploy.start_limit_minutes`, `deploy.limit_minutes` | null, 5, 35 | The workflow that deploys after `ci.workflow` passes, through `workflow_run`, and its two time limits |
+| `deploy.workflow`, `deploy.start_limit_minutes`, `deploy.limit_minutes` | null, 5, 35 | The workflow that deploys after `ci.workflow` passes, through `workflow_run`, and its two time limits. It needs `ci.workflow`, and a `concurrency` group with `cancel-in-progress: false`, so that GitHub runs one deploy at a time. Preflight warns when the workflow file has no `concurrency` key |
 | `deploy.guard.paths`, `deploy.guard.rules`, `deploy.guard.schema_file` | null | The migration guard of hammer mode. See [deploy.md](deploy.md) |
 | `preflight.commands` | empty | Commands that must pass before a run. Each item has `name`, `run` and `expect`: `exit_0` or `no_output` |
-| `limits.slots` | 2 | The number of slices in flight in all runs of the clone |
-| `notify.command` | null | A shell command with the placeholder `{text}`. The watchdog and step 7 run it |
+| `limits.parallel` | 2 | The number of slices in flight in one run. Runs do not share the limit |
+| `limits.stall_minutes` | 20 | A turn whose worktree and out files do not change for this time is a stall. The orchestrator sends one notice for it |
+| `notify.command` | null | A shell command with the placeholder `{text}`. Step 7 runs it |
 | `report.language` | `en` | The language of each message to the user |
 
 ## Spec headings
@@ -91,7 +94,7 @@ The default is one gate `plan` with the check "Scope" of the example.
 
 `sub_session.flags.<agent>` and `review.flags.<agent>` are lists of strings. Each string is one argument. The key is the agent name, the file name of its adapter.
 
-A headless sub session has nobody to answer a permission prompt, and it runs `git commit`, `git push`, `gh` and the commands of the project. Its flags must allow these. The config has no default, and preflight stops without a value for the main agent. An empty list is not valid, so the CLI never runs with the permissions of a local user config. The probe of preflight starts one sub session with these flags.
+A headless sub session has nobody to answer a permission prompt, and it runs `git commit`, `git push`, `gh` and the commands of the project. Its flags must allow these. The config has no default, and preflight stops without a value for the main agent. `check sub` of the adapter fails when the flags do not set the permissions of the agent, so the CLI never runs with the permissions of a local user config. The probe of preflight starts one sub session with these flags.
 
 [adapters/README.md](adapters/README.md#permission-flags) has working values for each adapter.
 
