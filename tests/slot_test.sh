@@ -18,7 +18,7 @@ while [ "$i" -lt 20 ]; do
   wait "$p2"; s2=$?
   wait "$p3"; s3=$?
   [ $((s1 + s2 + s3)) -eq 1 ] || fail "round $i: exit statuses $s1 $s2 $s3, two 0 expected"
-  [ "$(find "$sd/slots" -mindepth 1 -maxdepth 1 -type d | wc -l | tr -d ' ')" -eq 2 ] || fail "round $i: slot count is not 2"
+  [ "$(find "$sd/slots" -mindepth 1 -maxdepth 1 -type f | wc -l | tr -d ' ')" -eq 2 ] || fail "round $i: slot count is not 2"
   rm -rf "$sd/slots"
   i=$((i + 1))
 done
@@ -29,7 +29,7 @@ sh "$slot" acquire "$sd" 2 run-a one > "$tmp/out" || fail "acquire of an own slo
 [ "$(jq -r .result "$tmp/out")" = held ] || fail "own slot is not held"
 [ "$(jq -r .slot "$tmp/out")" = "$n" ] || fail "own slot has another number"
 sh "$slot" release "$sd" run-a one > /dev/null || fail "release"
-[ -d "$sd/slots/$n" ] && fail "release left the slot"
+[ -e "$sd/slots/$n" ] && fail "release left the slot"
 
 mkdir -p "$sd/runs/run-ended" "$sd/runs/run-open"
 printf '{"ended_at":"2026-12-06T10:00:00Z","slices":{"one":{"status":"building"}}}\n' > "$sd/runs/run-ended/run.json"
@@ -42,6 +42,13 @@ sh "$slot" sweep "$sd" > "$tmp/out" || fail "sweep of new slots"
 for dir in "$sd"/slots/*; do touch -t 202601010000 "$dir"; done
 sh "$slot" sweep "$sd" > "$tmp/out" || fail "sweep"
 [ "$(jq '.removed | length' "$tmp/out")" -eq 2 ] || fail "sweep removed $(jq '.removed | length' "$tmp/out") slots, 2 expected"
-remaining=$(cat "$sd"/slots/*/owner.json | jq -sr 'map(.run_id + "/" + .slice_id) | join(" ")')
+remaining=$(cat "$sd"/slots/* | jq -sr 'map(.run_id + "/" + .slice_id) | join(" ")')
 [ "$remaining" = "run-open/two" ] || fail "sweep kept $remaining"
+rm -f "$sd"/slots/*
+mkdir "$sd/slots/1"
+sh "$slot" acquire "$sd" 2 run-a one > /dev/null 2>&1 && fail "acquire with a directory at a slot path passed"
+[ -z "$(ls -A "$sd/slots/1")" ] || fail "acquire wrote into a directory at a slot path"
+for f in "$sd"/slots/.* "$sd"/slots/*; do
+  case ${f##*/} in .|..|1) ;; *) [ -e "$f" ] && fail "acquire left $f" ;; esac
+done
 exit 0

@@ -86,6 +86,22 @@ Effect: a Codex orchestrator can call `wait.sh` with a long limit, but each 30 s
 
 `codex.sh start` and `send` ran with `-c sandbox_mode="workspace-write"`, because the prompts write only a file of the worktree.
 
+## Lock primitive
+
+The first CI run of the pull request failed in `lock_test.sh` on `ubuntu-latest` (Ubuntu 26.04.1): two parallel `lock.sh acquire` calls of different runs both printed `"result":"acquired"`. Ubuntu ships `mkdir` of uutils coreutils since 25.10.
+
+A check of 200 rounds of two parallel calls on one path, in containers and on the Mac. Each cell counts the rounds in which both calls exited 0:
+
+| System | `mkdir` | `mkdir x` | `ln <file> x` | `set -C` and `>` |
+|---|---|---|---|---|
+| `ubuntu:26.04` | uutils coreutils 0.10.0 | 199 | 0 | 0 |
+| `ubuntu:24.04` | GNU coreutils 9.4 | 0 | 0 | 0 |
+| macOS 26 | BSD | 0 | 0 | 0 |
+
+A second `mkdir x` after the first one ends exits 1 on uutils too, so the defect is a race between the existence check and the create call inside uutils `mkdir`.
+
+`lock.sh` and `slot.sh` now take a lock or a slot with `ln`. `link(2)` is one system call that fails when the path exists, and the file has the full owner JSON from the moment it exists. `set -C` also passed, but it creates the file empty and writes the owner after, so a reader can see a lock without an owner. `ln` into an existing directory creates the link inside the directory, so both scripts stop with exit 70 when a directory is at the path. With the old scripts, `lock_test.sh` and `slot_test.sh` fail in round 0 in `ubuntu:26.04`. With the new scripts, `tests/run.sh` passes 5 runs of 5 in `ubuntu:26.04` and in `ubuntu:24.04`, and 3 of 3 on macOS. CI runs the tests on `ubuntu-latest`, `ubuntu-24.04` and `macos-latest`.
+
 ## Real calls
 
 | # | Agent | Command | Purpose | Result |

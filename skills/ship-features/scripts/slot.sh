@@ -6,13 +6,13 @@ usage='usage: slot.sh acquire <state_dir> <limit> <run id> <slice id> | slot.sh 
 die() { echo "$usage" >&2; exit 64; }
 
 owner_of() {
-  if [ -f "$1/owner.json" ]; then jq -c . "$1/owner.json" 2>/dev/null || echo null; else echo null; fi
+  if [ -f "$1" ]; then jq -c . "$1" 2>/dev/null || echo null; else echo null; fi
 }
 
 slot_of() {
   for dir in "$slots"/*; do
-    [ -d "$dir" ] || continue
-    if jq -e --arg r "$1" --arg s "$2" '.run_id == $r and .slice_id == $s' "$dir/owner.json" > /dev/null 2>&1; then
+    [ -f "$dir" ] || continue
+    if jq -e --arg r "$1" --arg s "$2" '.run_id == $r and .slice_id == $s' "$dir" > /dev/null 2>&1; then
       basename "$dir"
       return 0
     fi
@@ -22,7 +22,7 @@ slot_of() {
 
 owners() {
   for dir in "$slots"/*; do
-    [ -d "$dir" ] || continue
+    [ -f "$dir" ] || continue
     jq -nc --arg n "$(basename "$dir")" --argjson o "$(owner_of "$dir")" '{slot: $n, owner: $o}'
   done | jq -sc .
 }
@@ -44,23 +44,26 @@ case $verb in
       jq -nc --argjson n "$held" '{result: "held", slot: $n}'
       exit 0
     fi
+    tmp="$slots/.$$"
+    jq -nc --arg r "$run_id" --arg s "$slice_id" --arg t "$(date -u +%Y-%m-%dT%H:%M:%SZ)" '{run_id: $r, slice_id: $s, since: $t}' > "$tmp" || exit 70
     n=1
     while [ "$n" -le "$limit" ]; do
-      if mkdir "$slots/$n" 2> /dev/null; then
-        jq -nc --arg r "$run_id" --arg s "$slice_id" --arg t "$(date -u +%Y-%m-%dT%H:%M:%SZ)" '{run_id: $r, slice_id: $s, since: $t}' > "$slots/$n/owner.json.$$"
-        mv "$slots/$n/owner.json.$$" "$slots/$n/owner.json"
+      [ ! -d "$slots/$n" ] || { rm -f "$tmp"; echo "slot.sh: $slots/$n is a directory" >&2; exit 70; }
+      if ln "$tmp" "$slots/$n" 2> /dev/null; then
+        rm -f "$tmp"
         jq -nc --argjson n "$n" '{result: "acquired", slot: $n}'
         exit 0
       fi
       n=$((n + 1))
     done
+    rm -f "$tmp"
     jq -nc --argjson o "$(owners)" '{result: "full", slot: null, owners: $o}'
     exit 1
     ;;
   release)
     [ $# -eq 4 ] || die
     if held=$(slot_of "$3" "$4"); then
-      rm -rf "${slots:?}/$held"
+      rm -f "${slots:?}/$held"
       jq -nc --argjson n "$held" '{result: "released", slot: $n}'
     else
       jq -nc '{result: "absent", slot: null}'
@@ -70,7 +73,7 @@ case $verb in
     [ $# -eq 2 ] || die
     removed=''
     for dir in "$slots"/*; do
-      [ -d "$dir" ] || continue
+      [ -f "$dir" ] || continue
       if [ -n "$(find "$dir" -maxdepth 0 -mmin -1 2>/dev/null)" ]; then continue; fi
       owner=$(owner_of "$dir")
       run=$(printf '%s' "$owner" | jq -r '.run_id // empty')
@@ -81,7 +84,7 @@ case $verb in
         keep=1
       fi
       if [ "$keep" -eq 0 ]; then
-        rm -rf "$dir"
+        rm -f "$dir"
         removed="$removed
 $(jq -nc --arg n "$(basename "$dir")" --argjson o "$owner" '{slot: $n, owner: $o}')"
       fi

@@ -16,12 +16,12 @@ The ledger of [ship-features](SKILL.md) is `run.json` in the run directory. [run
 │   │   ├── turn-<k>.*          the files of each sub session turn
 │   │   └── review-pr<n>-r<k>.* the files of each review
 │   └── watchdog.log
-├── locks/merge/                the merge lock, a directory
-├── slots/<n>/                  one directory for each taken slot
+├── locks/merge                 the merge lock, a file with the owner JSON
+├── slots/<n>                   one file with the owner JSON for each taken slot
 └── deploy.json                 the deploy record of the clone
 ```
 
-`mkdir` is atomic, so two runs cannot take one lock or one slot. `lock.sh` and `slot.sh` write `owner.json` with the run id in each directory they take.
+`lock.sh` and `slot.sh` write the owner JSON with the run id to a temporary file, then take the lock or the slot with `ln <temporary file> <path>`. `link(2)` fails when the path exists, so two runs cannot take one lock or one slot, and each lock and each slot has its owner from the moment it exists. An external `mkdir` is no lock: `mkdir` of uutils coreutils, the default of Ubuntu since 25.10, exits 0 in both of two parallel calls. See [docs/spikes.md](../../docs/spikes.md).
 
 ## Example
 
