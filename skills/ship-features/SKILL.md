@@ -113,11 +113,17 @@ Done when `run.json` is valid by [run.schema.json](schemas/run.schema.json), eac
 
 `<k>` is the `probe` counter of the ledger after you added 1 to it and wrote the ledger. `<dir>` is the canonical `worktree_dir`, `$(cd "<main checkout>" && mkdir -p "<worktree_dir>" && cd "<worktree_dir>" && pwd -P)`. `<probe>` is `<dir>/<run id>.probe-<k>`. It has no `..` and no link, so it is the path that `git worktree list --porcelain` prints. A probe has no branch. A slice id has no dot, so a probe never has the path `<worktree_dir>/<run id>-<slice id>` of a slice. Each probe after a Resume or a changed flag gets a new `<k>`, so it never meets the files of an old probe.
 
-1. **Worktree.** The base must not have the file `ship-features-probe-<run id>.txt`. Run `git -C "<main checkout>" worktree add --detach "<probe>" <base.remote>/<base.branch>`. When it fails, the probe fails. When it passes, write `<probe>` to `probe_path` of the ledger. Then commit the probe line on the detached `HEAD`. When a line fails, the probe fails, and no later command of the probe runs:
+1. **Worktree.** The base must not have the file `ship-features-probe-<run id>.txt`. The add and the commit run with `-c core.hooksPath=/dev/null`, so no Git hook of the repository runs. Run the add. When it fails, the probe fails:
+
+   ```bash
+   git -C "<main checkout>" -c core.hooksPath=/dev/null worktree add --detach "<probe>" <base.remote>/<base.branch>
+   ```
+
+   When it passes, write `<probe>` to `probe_path` of the ledger. Then commit the probe line on the detached `HEAD`. When a line fails, the probe fails, and no later command of the probe runs:
 
    ```bash
    cd "<probe>" && echo "ship-features probe <k>" > ship-features-probe-<run id>.txt && git add ship-features-probe-<run id>.txt &&
-     git -c user.name=ship-features -c user.email=ship-features@localhost commit -q --no-verify -m "Add the ship-features probe line"
+     git -c core.hooksPath=/dev/null -c user.name=ship-features -c user.email=ship-features@localhost commit -q --no-verify -m "Add the ship-features probe line"
    ```
 
 2. **Reviewer.** `check review <probe>/<rules.file> <review.flags ...>` of the review adapter passes. Then run `review` in `<probe>` as [Turns](#turns) says, with the review model, the review effort, `rules.file`, `review.rules_heading` and `review.flags.<review agent>`. The out prefix is `<run directory>/probe-<k>-review`. The probe passes when the exit is 0, `review.json` exists, `.errors` is empty, and the probe check passes.
@@ -125,7 +131,7 @@ Done when `run.json` is valid by [run.schema.json](schemas/run.schema.json), eac
 
    **Probe check.** `session.json` has a model. A requested model matches the reported model when both are equal, or when the requested model is one of the parts of the reported id between hyphens, as `haiku` is a part of `claude-haiku-4-5-20251001`. A requested effort that is set equals the reported effort, when the reported effort is not null.
 4. Write the reported `agent`, `model` and `effort` of each probe to `models.reviewer` and `models.sub_session`, with `confirmed: true`. Each later turn and review requests the reported model, not the alias.
-5. Remove the probe: `git -C "<main checkout>" worktree remove --force "<probe_path>"`. Then set `probe_path` and `probe_launch` to null.
+5. **Remove.** Each probe whose add passed ends here, also after a failed check or a failed probe. The same process runs `git -C "<main checkout>" worktree remove --force "<probe_path>"`, then sets `probe_path` and `probe_launch` to null.
 
 A failed probe stops the run before a slice starts. The message names the role, the requested values, the reported values and the content of `.errors`.
 
@@ -240,7 +246,7 @@ A call for a run with a ledger continues it. A process can die at any line, also
    | `unknown` | A pid is alive, and `ps` cannot read its start | Run `wait.sh` again up to 3 times, 10 seconds apart. When each read gives `unknown`, change nothing, stop, and ask the user. Never act on it as on `dead`. |
    | `stopped` | This session stopped it | A turn gets `CONTINUE` with a new out prefix. A review gets the next `<try>` of the same round. A probe ends its attempt |
 
-4. **Probes.** The end of the out prefix of `probe_launch` names the stage of the attempt. A `done` of `probe-<k>-review` continues the attempt at Probes point 3 in its worktree. The attempt ends after Probes point 5, after a failed probe, after a `stop` of its launch, or when it runs again with a new `<k>`. The next probe gets a new `<k>`. When an attempt ends and `probe_path` is not null, remove that worktree with `git worktree remove --force` when `git worktree list --porcelain` lists that exact path, then set `probe_path` to null. Remove no other worktree and no branch. Name in the report each worktree of that list whose path starts with `<dir>/<run id>.probe-` of [Probes](#probes) and is not `probe_path`, and leave it. A crash between `git worktree add` and the write of `probe_path` leaves such a worktree. This also finds an attempt that stopped before it wrote `probe_launch`. Remove nothing while the agent of `probe_launch` still runs, or while an attempt continues.
+4. **Probes.** The end of the out prefix of `probe_launch` names the stage of the attempt. A `done` of `probe-<k>-review` continues the attempt at Probes point 3 in its worktree. The attempt ends after Probes point 5, after a failed probe, after a `stop` of its launch, or when it runs again with a new `<k>`. The next probe gets a new `<k>`. An attempt that continues ends at Probes point 5, which removes its worktree. Resume removes no worktree. When an attempt ended without Probes point 5 and `probe_path` is not null, name the path in the report as a worktree for the user to check and remove, and set `probe_path` to null. Do this only after the agent of `probe_launch` ended.
 5. **GitHub.** Read only the pull requests with `merged: false` and without `closed: true`: `gh pr view <number> --json state,baseRefName,headRefOid,mergeCommit`.
    - **Merged.** When `baseRefName` is not `base.branch`, adopt nothing, and park the slice with `needs_user` and the base in `reason`. A merge of this run ([deploy.md](deploy.md#merge-gate)) continues at merge point 9, and step 6 sends the `NEXT` message after the waits of point 10 passed. For a merge of the user, write `merged` and `merge_sha`. After the last pull request of the plan, the slice gets the status `merged`, also when it was `parked`. Before the last one, when `prs` has no later entry, the slice gets the status `building`, `owner: orchestrator` and the `NEXT` message in `next`.
    - **Closed without a merge.** Write `closed: true` and park the slice with `pr_closed`.
