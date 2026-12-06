@@ -125,6 +125,10 @@
         }
       ]
     },
+    "action": {
+      "type": "integer",
+      "minimum": 0
+    },
     "merge": {
       "type": "boolean"
     },
@@ -667,6 +671,7 @@
     "pause",
     "probe",
     "probe_launch",
+    "action",
     "merge",
     "hammer",
     "config",

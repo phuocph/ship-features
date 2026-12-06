@@ -13,6 +13,7 @@
   "pause": null,
   "probe": 1,
   "probe_launch": null,
+  "action": 3,
   "merge": true,
   "hammer": false,
   "config": {

@@ -9,17 +9,17 @@ fail() { echo "  action_test: $*" >&2; exit 1; }
 run="$tmp/run"
 mkdir -p "$run"
 
-issued() { printf '{"merge": %s, "hammer": %s, "slices": {"one": {"next": "%s"}}}\n' "$1" "$2" "${3:-merge issued a1}"; }
+issued() { printf '{"merge": %s, "hammer": %s, "slices": {"one": {"next": "%s"}}}\n' "$1" "$2" "${3:-merge issued 1 a abc123}"; }
 
 launch() {
   want=$1 needs=$2 ledger=$3
   shift 3
-  rm -f "$run/action-a.pid" "$tmp/ran"
+  rm -f "$run/action-a-1.pid" "$tmp/ran"
   if [ -n "$ledger" ]; then printf '%s\n' "$ledger" > "$run/run.json"; else rm -f "$run/run.json"; fi
-  sh "$action" "$run" a "$needs" a1 sh -c 'echo $$ > "$1"' sh "$tmp/ran" > "$tmp/out"
+  sh "$action" "$run" a "$needs" 1 sh -c 'echo $$ > "$1"' sh "$tmp/ran" > "$tmp/out"
   status=$?
   [ "$status" -eq "$want" ] || fail "$needs with $ledger gives exit $status, $want expected: $(cat "$tmp/out")"
-  [ -s "$run/action-a.pid" ] || fail "$needs with $ledger wrote no pid file"
+  [ -s "$run/action-a-1.pid" ] || fail "$needs with $ledger wrote no pid file action-a-1.pid"
 }
 
 real_jq=$(command -v jq)
@@ -35,18 +35,18 @@ exec "$STUB_JQ" "$@"
 EOF
 chmod +x "$tmp/bin/jq"
 issued false false > "$run/run.json"
-printf '%s %s\n' "$$" "$(start_of $$)" > "$run/action-a.pid"
-STUB_PIDFILE="$run/action-a.pid" STUB_STALE=$$ STUB_LOG="$tmp/order" STUB_JQ=$real_jq PATH="$tmp/bin:$PATH" sh "$action" "$run" a merge a1 true > "$tmp/out"
+printf '%s %s\n' "$$" "$(start_of $$)" > "$run/action-a-1.pid"
+STUB_PIDFILE="$run/action-a-1.pid" STUB_STALE=$$ STUB_LOG="$tmp/order" STUB_JQ=$real_jq PATH="$tmp/bin:$PATH" sh "$action" "$run" a merge 1 true > "$tmp/out"
 expect $? 3 "$tmp/out" "" "a launch with a stub jq and a stale pid file"
 [ ! -e "$tmp/order" ] || fail "$(cat "$tmp/order")"
 
 launch 0 merge "$(issued true false)"
 [ -s "$tmp/ran" ] || fail "merge on ran no command"
-[ "$(cut -d ' ' -f 1 "$run/action-a.pid")" = "$(cat "$tmp/ran")" ] || fail "the pid file names another process than the command"
+[ "$(cut -d ' ' -f 1 "$run/action-a-1.pid")" = "$(cat "$tmp/ran")" ] || fail "the pid file names another process than the command"
 launch 3 merge "$(issued false false)"
 [ -e "$tmp/ran" ] && fail "merge off ran the merge command"
 jq -e '.result == "off"' "$tmp/out" > /dev/null || fail "merge off result: $(cat "$tmp/out")"
-launch 0 hammer "$(issued true true 'rerun issued a1 attempt 1')"
+launch 0 hammer "$(issued true true 'rerun issued 1 a attempt 1')"
 [ -s "$tmp/ran" ] || fail "hammer on ran no command"
 launch 3 hammer "$(issued true false)"
 [ -e "$tmp/ran" ] && fail "hammer off ran the rerun command"
@@ -56,24 +56,32 @@ launch 70 merge ''
 [ -e "$tmp/ran" ] && fail "a missing ledger ran the command"
 launch 70 merge 'not json'
 [ -e "$tmp/ran" ] && fail "a broken ledger ran the command"
-launch 3 merge "$(issued true false 'merge issued a0')"
+launch 3 merge "$(issued true false 'merge issued 0 a')"
 [ -e "$tmp/ran" ] && fail "a launcher whose id is no longer in the ledger ran its command"
 jq -e '.result == "superseded"' "$tmp/out" > /dev/null || fail "a launcher with an old id: $(cat "$tmp/out")"
-launch 3 merge "$(issued true false 'merge issued a12')"
+launch 3 merge "$(issued true false 'merge issued 12 a')"
 [ -e "$tmp/ran" ] && fail "a launcher ran with an id that only starts with its id"
+launch 3 merge "$(issued true false 'merge checking 1 a')"
+[ -e "$tmp/ran" ] && fail "a launcher ran after Resume changed its id to checking"
+jq -e '.result == "superseded"' "$tmp/out" > /dev/null || fail "a launcher with a checking id: $(cat "$tmp/out")"
+launch 3 merge "$(issued true false 'merge issued 1 b')"
+[ -e "$tmp/ran" ] && fail "a launcher ran with the id of another action"
+printf '%s %s\n' "$$" "$(start_of $$)" > "$run/action-a-2.pid"
+launch 3 merge "$(issued false false)"
+[ "$(cut -d ' ' -f 1 "$run/action-a-2.pid")" = "$$" ] || fail "launch 1 changed the pid file of launch 2"
 launch 3 merge '{"merge": true, "hammer": false}'
 [ -e "$tmp/ran" ] && fail "a launcher ran with no issued action in the ledger"
-issued true false 'merge issued tz1' > "$run/run.json"
-TZ=UTC0 sh "$action" "$run" tz merge tz1 sleep 30 > /dev/null & launcher=$!
-wait_for "$run/action-tz.pid"
-TZ=EST5 sh "$scripts/wait.sh" "$run/action-tz" "$(date +%s)" 1 0 > "$tmp/out"
+issued true false 'merge issued 2 tz' > "$run/run.json"
+TZ=UTC0 sh "$action" "$run" tz merge 2 sleep 30 > /dev/null & launcher=$!
+wait_for "$run/action-tz-2.pid"
+TZ=EST5 sh "$scripts/wait.sh" "$run/action-tz-2" "$(date +%s)" 1 0 > "$tmp/out"
 expect $? 1 "$tmp/out" timeout "a launcher with a pid file written under TZ=UTC0 and read under TZ=EST5"
 kill "$launcher"
 wait "$launcher" 2> /dev/null
-sh "$action" "$run" a deploy a1 true > "$tmp/out"
+sh "$action" "$run" a deploy 1 true > "$tmp/out"
 expect $? 64 "$tmp/out" "" "an unknown mode"
-sh "$action" "$run" ../a merge a1 true > "$tmp/out"
+sh "$action" "$run" ../a merge 1 true > "$tmp/out"
 expect $? 64 "$tmp/out" "" "a name with a slash"
-sh "$action" "$run" a merge 'A 1' true > "$tmp/out"
-expect $? 64 "$tmp/out" "" "an id with a space"
+sh "$action" "$run" a merge a1 true > "$tmp/out"
+expect $? 64 "$tmp/out" "" "an id that is not a number"
 exit 0
