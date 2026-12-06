@@ -130,6 +130,14 @@ sleep 3
 sh "$wait_sh" "$p" "$now" 5 0 > "$tmp/out"
 expect $? 2 "$tmp/out" dead "an agent that ended and is not reaped"
 
+mkdir -p "$tmp/nops"
+printf '#!/bin/sh\nexit 1\n' > "$tmp/nops/ps"
+chmod +x "$tmp/nops/ps"
+p="$tmp/run/t12"
+printf '%s\n' "$live_line" > "$p.pid"
+PATH="$tmp/nops:$PATH" sh "$wait_sh" "$p" "$now" 5 0 > "$tmp/out"
+expect $? 3 "$tmp/out" unknown "a live agent whose start ps cannot read"
+
 start=$(date +%s)
 sh "$wait_sh" "$tmp/run/never" "$start" 2 0 > "$tmp/out"
 status=$?
