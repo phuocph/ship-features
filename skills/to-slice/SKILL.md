@@ -13,7 +13,7 @@ Turn a request into spec files that `ship-features` builds. Synthesize from what
 
 [spec-template.md](spec-template.md) has the template and the rule for each part. [config.md](../ship-features/config.md) has the keys that this skill reads.
 
-1. **Request.** The request is the text after the command. Without text, take it from the current conversation.
+1. **Request.** The request is the text after the command. Without text, take it from the current conversation. Then run the Title step of [desktop.md](../ship-features/adapters/desktop.md) with a short summary of the request, in the language of the request.
 2. **Config.** Read `.ship-features.yml` in the root of the repository. Without the file, use the defaults of `config.md` and say so in the final message. `spec.dir` must be a path inside the repository: not empty, not starting with `/`, and without a part `.` or `..`. `backlog.file` and `spec.commit_to` pass the same check when they name a file. `null` is valid for them. Stop on another value and name it, before you write a file.
 3. **Existing slices.** Run `git fetch <base.remote> <base.branch>`. Read `backlog.file` and `spec.commit_to` on the base branch with `git show`, when the config names them. When the request is a slice that exists there, say which one and stop.
 4. **Current behavior.** Read the code that the request touches on the base branch: the schema, the models, the routes or handlers, the views and the tests of that area. Read to describe what the code does now. Choose no library, no schema and no structure.

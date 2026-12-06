@@ -14,8 +14,11 @@ The sub session takes the permission mode of the orchestrator chat. `sub_session
 | Send | `SendMessage` | The `GO` message and each later message, on each turn |
 | Stop | `mcp__ccd_session_mgmt__stop_session` | Each `stop` of a turn |
 | End | `mcp__ccd_session_mgmt__archive_session` | The probe session after its check, and a session that a model change replaces |
+| Title | `mcp__ccd_session_mgmt__set_session_title` | The title of the chat that runs a skill, with each runner |
 
-**Check.** Load each tool of the table with `ToolSearch` when it is deferred. Stop preflight when one is missing, with this message: "`sub_session.runner` is `desktop`, and this chat has no tool `<name>`. Run the skill in a Claude Desktop chat, or set `sub_session.runner` to `cli`."
+**Check.** Load each tool of the table except Title with `ToolSearch` when it is deferred. Stop preflight when one is missing, with this message: "`sub_session.runner` is `desktop`, and this chat has no tool `<name>`. Run the skill in a Claude Desktop chat, or set `sub_session.runner` to `cli`."
+
+**Title.** Load the tool with `ToolSearch` when it is deferred, and call it with `session_id: "self"` and the title `sf: <text>`. The whole title has at most 40 characters, so cut the text at the last word boundary that fits. When the tool is missing, or the app refuses or the user declines, skip the step and say nothing. The skill that calls this step gives the text.
 
 **User turn.** A turn that a message of the user started, for example the call of the skill, a Resume that the user typed, or any other message of the user in the orchestrator chat. The app refuses a start on each other turn, for example a turn that a background command, a message of another session or an app event started. So only a user turn calls the start step. Preflight runs each of its waits in the foreground, as point 3 of [Turns](../SKILL.md#turns) says for an agent without background commands, so it ends on the user turn with the start step of point 8.
 
