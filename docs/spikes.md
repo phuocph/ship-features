@@ -1,0 +1,82 @@
+# Spikes
+
+Results of the checks that phase 0 and phase 3 of the plan ran on the machine of the owner. Each real agent call ran in a scratch git repository under a temporary directory, with a prompt of one line and the cheapest model: `gpt-6-luna` with effort `low` for Codex.
+
+Versions: Claude Code 2.1.287 (`claude` on `PATH`), Claude Code 2.1.335 (inside the desktop app), Codex CLI 0.173.0-alpha.4.1, `gh` 2.106.0, `jq` 1.7.1, `git` 2.54.0.
+
+## Blocker
+
+`claude auth status` prints `"loggedIn": false` on 2026-12-06. Each check that needs a `claude -p` call waits for `claude auth login` by the owner. These rows have the status **pending**.
+
+## Results
+
+| # | Question | Status | Result |
+|---|---|---|---|
+| 1 | Where does `claude -p` report the model and the effort? | partly answered, pending | No `claude -p` call ran. The transcript of a desktop session (`<config dir>/projects/<project>/<session id>.jsonl`, Claude Code 2.1.335) has `message.model`, `requestedModel`, `effort` and `perTurnEffort` on each `assistant` entry. When `claude -p` writes the same transcript, `claude.sh` takes the effort from it, because the `init` event has no effort |
+| 2 | Does `claude -p --resume` continue in the same worktree, and which key has the `--json-schema` result? | pending | `claude --help` shows that `--json-schema` takes the schema text, not a path. `claude.sh` reads `structured_output` of the `result` event and falls back to `result` parsed as JSON |
+| 3 | Which `claude` flags let a headless session run `git`, `gh` and project commands, and which flags make a review read-only? | partly answered, pending | `--permission-mode` takes `acceptEdits`, `auto`, `bypassPermissions`, `manual`, `dontAsk` and `plan`. `--allowedTools`, `--disallowedTools` and `--tools` exist. No call ran. `claude.sh` uses `--permission-mode dontAsk` with an allow list of read tools and `git` read commands for a review |
+| 4 | What does `codex exec --json` print, and does `codex exec resume` keep the working directory? | answered | See "Codex sessions" |
+| 5 | Which `codex exec` flags let a sub session push and call `gh`? | answered | See "Codex sandbox" |
+| 6 | Does `codex exec review --output-schema` give the verdict in the last message? | answered: no | See "Codex review" |
+| 7 | Which environment variables identify each agent session? | answered | See "Environment" |
+| 8 | How does each agent find the directory of a plugin skill? | answered for Codex, pending for Claude | See "Plugin skills" |
+| 9 | Does Codex replace `$ARGUMENTS`? | answered: no | See "Plugin skills" |
+| 10 | What is the longest command that Codex waits for? | see the row | See "Codex long command" |
+| 11 | Does a `claude -p` child of a Claude Code session need a cleared environment? | pending | Each adapter clears the session variables of the parent. See "Environment" |
+
+## Codex sessions
+
+- `codex exec --json` prints `thread.started` with `thread_id`, then `turn.started`, `item.started` and `item.completed` for each command and message, then `turn.completed` with `usage`. The events have no model and no effort.
+- The session record `~/.codex/sessions/<y>/<m>/<d>/rollout-*-<thread_id>.jsonl` has `session_meta` with `cwd`, `turn_context` with `model` and `effort`, and the event `thread_settings_applied` with `thread_settings.model`, `thread_settings.reasoning_effort`, `cwd`, `approval_policy` and `permission_profile`.
+- `codex exec resume <thread_id> <prompt>` keeps the working directory of the session. A resume from a directory outside a git repository stops with "Not inside a trusted directory" and calls no model, so `codex.sh` runs `resume` from the worktree. `resume` has no `-C` and no `-s`. A sandbox goes through `-c sandbox_mode=...`.
+- The resumed session wrote a second `thread_settings_applied` event to the same record.
+
+## Codex sandbox
+
+One call in a worktree with `-s workspace-write -c sandbox_workspace_write.network_access=true --add-dir <main .git>`:
+
+- `gh auth status` exit 0, and `git push` exit 0.
+- `git commit` exit 128: the sandbox denied `index.lock`. The permission profile keeps each `.git` path read-only, also with `--add-dir`.
+
+So a Codex sub session needs `-c 'sandbox_mode="danger-full-access"'` and `-c 'approval_policy="never"'`. The flags go in `sub_session.flags.codex`, by default D2. The `-c` form works for `exec` and for `exec resume`. The user config of the owner already has `danger-full-access` and `never`, so a call without flags inherits them.
+
+## Codex review
+
+One review of a probe worktree with `codex exec review --base origin/main --output-schema schemas/review.schema.json -o <file>`:
+
+- Exit 0. The last message is plain text: the explanation and each finding as a bullet. `--output-schema` has no effect on a review.
+- The session record has the verdict in the item with `payload.item.type == "ExitedReviewMode"`, with `findings`, `overall_correctness`, `overall_explanation` and `overall_confidence_score`. A finding has `title`, `body`, `confidence_score`, `priority` and `code_location` with `absolute_file_path` and `line_range`. This matches section 3 of the plan.
+- The review thread starts a child thread. Both records have `thread_settings_applied` with the requested model and effort.
+- `codex.sh` keeps reading the session record.
+
+## Environment
+
+- **Claude Code** (desktop app, from `env` in this session): `CLAUDECODE=1`, `CLAUDE_CODE_SESSION_ID` (the session id), `CLAUDE_EFFORT` (the effort), `CLAUDE_CODE_ENTRYPOINT`, `CLAUDE_CODE_CHILD_SESSION`, `CLAUDE_CODE_HOST_SESSION_ID`, `CLAUDE_CODE_MESSAGING_SOCKET`, `CLAUDE_CODE_MESSAGING_TOKEN`, `CLAUDE_PID`, `AI_AGENT`. No variable has the model. The transcript has it (row 1).
+- **Codex** (`env` inside a `codex exec` session): `CODEX_THREAD_ID` and `CODEX_SESSION_ID` (the session id), `CODEX_SANDBOX`, `CODEX_SANDBOX_NETWORK_DISABLED`, `CODEX_CI`, `CODEX_TOOL_CALL_ID`, `CODEX_VERSION`. No variable has the model or the effort. The session record has both.
+
+## Plugin skills
+
+A test plugin with `.claude-plugin/plugin.json`, `.claude-plugin/marketplace.json` and one skill with `allow_implicit_invocation: false` was added to Codex with `codex plugin marketplace add <path>` and `codex plugin add <plugin>@<marketplace>`, then removed. The Codex config was the same as before.
+
+- Codex copies the plugin to `~/.codex/plugins/cache/<marketplace>/<plugin>/<version>/`.
+- A skill with `allow_implicit_invocation: false` is not in the skill list of a session. `$<skill>` alone did not load it. `$<plugin>:<skill> <arguments>` loaded it.
+- Codex gives the skill text with the path of its `SKILL.md`. The session used that directory, and `sh <directory>/scripts/hello.sh` ran. So each `SKILL.md` names a script by a path from its own directory and runs it with `sh`.
+- Codex does not replace `$ARGUMENTS` or `${CLAUDE_SKILL_DIR}`. Both stayed as literal text. The session took the arguments from the message, as the sentence of section 10 of the plan tells it to.
+- Claude Code: pending. No call ran.
+
+## Codex long command
+
+Pending. The call runs `wait.sh` with a limit of 900 seconds.
+
+## Real calls
+
+| # | Agent | Command | Purpose | Result |
+|---|---|---|---|---|
+| 1 | codex | `exec --json -C <repo> -s workspace-write` | Rows 4 and 7 | exit 0 |
+| 2 | codex | `exec resume` from a directory outside git | Row 4 | stopped before a model call |
+| 3 | codex | `exec resume --skip-git-repo-check` | Row 4 | exit 0, same `cwd` |
+| 4 | codex | `exec` in a worktree with `workspace-write` and network | Row 5 | `gh` and push pass, commit fails |
+| 5 | codex | `exec review --base origin/main --output-schema` | Row 6 | exit 0, plain text message |
+| 6 | codex | `exec '$sf-probe ...'` | Rows 8 and 9 | skill not found |
+| 7 | codex | `exec '$sf-probe-plugin:sf-probe alpha beta --flag x'` | Rows 8 and 9 | skill ran |
+| 8 | codex | `exec` that runs `wait.sh` with 900 seconds | Row 10 | pending |
