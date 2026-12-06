@@ -28,7 +28,8 @@
       "additionalProperties": false,
       "properties": {
         "dir": {
-          "type": "string"
+          "type": "string",
+          "pattern": "^(?!/)(?!(.*/)?\\.{1,2}(/|$)).+$"
         },
         "headings": {
           "type": "object",
