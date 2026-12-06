@@ -94,7 +94,7 @@ For the runner `desktop`, step 2 sends this message when the slice gets a place 
 ```markdown
 GO: start slice {{id}}.
 
-Run `git fetch {{base.remote}} {{base.branch}}` and `git checkout --no-track -B {{branch}} {{base.remote}}/{{base.branch}}` in your worktree. When one of the two fails, change nothing and report `blocked` with the output. Else `{{branch}}` is your branch, which starts at the tip of `{{base.remote}}/{{base.branch}}`. Stay on it in this worktree. Run the setup below on this checkout, then work on the task of your brief.
+Run `git fetch {{base.remote}} {{base.branch}}` and `git checkout --no-track -B {{branch}} {{base.remote}}/{{base.branch}}` in your worktree. When one of the two fails, change nothing and report `blocked` with the output. Else `{{branch}}` is your branch, which starts at the tip of `{{base.remote}}/{{base.branch}}`. Stay on it in this worktree. Run the setup below on this checkout. When the setup fails, report `blocked` with the output. Else work on the task of your brief.
 
 {{sub_session.setup, or "No setup."}}
 ```
