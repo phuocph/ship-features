@@ -160,7 +160,7 @@ Done when `report_seen` equals the `REPORT` number, and the ledger has the next 
 
 1. Check the report against each check of the gate. A check passes when its `passes_when` is true.
 2. Reply with `send` and a message of [session-brief.md](session-brief.md). After the message went out, write `owner: sub_session`.
-   - **Approve** when each check passes. Answer each new question in the same message and write the answers to `answers`. Add the gate to `gates_passed`. After the first gate, set `plan_approved`, `pr_count` and `pr_branches` from the plan. Each later branch follows `branch.rule` and the name rule of step 1, point 8. When `branch.rule` gives a later branch with the prefix `ship-features-probe-`, park the slice with `needs_user` and name the branch. After the last gate that applies, set the status `building`.
+   - **Approve** when each check passes. At the first gate, check each later branch of the plan before the message goes out. Each one follows `branch.rule` and the name rule of step 1, point 8. A name with the prefix `ship-features-probe-` parks the slice with `needs_user` and the branch, and sends nothing. A name that another branch or another open run has is a failed check, so send changes and name the branch. When each name passes, write `plan_approved`, `pr_count` and `pr_branches` to the ledger. Then answer each new question in the message, write the answers to `answers`, and add the gate to `gates_passed`. After the last gate that applies, set the status `building`.
    - **Send changes** when a check fails. Name each failed check with the section of `rules.file` or the "Scope" bullet that it breaks. Add 1 to `plan_rounds`.
    - **Park** with `plan_rounds` when the third round of changes on one gate still fails.
 

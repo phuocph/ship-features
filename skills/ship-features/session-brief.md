@@ -162,7 +162,9 @@ First check that `git branch --show-current` prints `{{branch}}` and `git rev-pa
 ```markdown
 NEXT: pull request {{k}} of {{m}} of slice {{id}} is on `{{base.branch}}`.
 
-Run `git fetch {{base.remote}} {{base.branch}}` and `git switch --no-track -c {{next branch}} {{base.remote}}/{{base.branch}}`. When one of the two fails, for example because the branch exists, change nothing and report `blocked` with the output. Else run the setup of your brief again, build pull request {{k + 1}} of the plan, push it only with `git push {{base.remote}} HEAD:refs/heads/{{next branch}}`, and report `pr_open`.
+Run `git fetch {{base.remote}} {{base.branch}}` and `git switch --no-track -c {{next branch}} {{base.remote}}/{{base.branch}}`. When one of the two fails, for example because the branch exists, change nothing and report `blocked` with the output. Else `{{next branch}}` is your branch from now on, in place of the branch of the Setup of your brief. Stay on it in this worktree. Run the setup below again, build pull request {{k + 1}} of the plan, push it only with `git push {{base.remote}} HEAD:refs/heads/{{next branch}}`, and report `pr_open`.
+
+{{sub_session.setup, or "No setup."}}
 ```
 
 **Continue**
