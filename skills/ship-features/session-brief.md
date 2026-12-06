@@ -2,7 +2,7 @@
 
 The orchestrator of [ship-features](SKILL.md) fills the template and saves it as `slice-<id>/brief.md` in the run directory. The file is the prompt of the `start` verb. The messages at the end of this file are the later messages, each sent with the `send` verb from a file `slice-<id>/message-<turn>.md`, where `<turn>` is the turn counter of that turn.
 
-Replace each `{{placeholder}}`. Write the brief in English. Keep the text of the spec in its own language. `{{first report number}}` is 1. A replacement session gets the number and the "Setup" of Resume, point 9.
+Replace each `{{placeholder}}`. Write the brief in English. Keep the text of the spec in its own language. `{{first report number}}` is 1. A replacement session gets the number and the "Setup" of "Replacement session" in [Resume](SKILL.md#resume).
 
 ## Template
 
@@ -127,10 +127,20 @@ Fix the cause, push, and report `pr_open` with the new `HEAD`.
 
 **Rebase**
 
+The rebase form is for a pull request without merge commits after its merge base. `{{approved_sha}}` is the head that the orchestrator saw on GitHub. The lease names it, so the push fails when someone else pushed to the branch, also when a fetch moved the remote-tracking ref.
+
 ```markdown
 REBASE: the base branch moved. Pull request {{number}} must start from the new tip.
 
-Run `git fetch {{base.remote}} {{base.branch}}` and `git rebase {{base.remote}}/{{base.branch}}`. Resolve each conflict, run the tests, and push with `git push --force-with-lease`. Then report `pr_open` with the new `HEAD`. When a conflict changes what a commit does, say so in the report.
+Run `git fetch {{base.remote}} {{base.branch}}` and `git rebase {{base.remote}}/{{base.branch}}`. Resolve each conflict and run the tests. Push with `git push --force-with-lease=refs/heads/{{branch}}:{{approved_sha}} {{base.remote}} HEAD:refs/heads/{{branch}}`. When GitHub rejects the push, push nothing else, and report `blocked` with the output. Else report `pr_open` with the new `HEAD`. When a conflict changes what a commit does, say so in the report.
+```
+
+The merge form is for a pull request with merge commits. A rebase drops the changes that a merge commit makes itself, so this form merges the base and rewrites no commit:
+
+```markdown
+REBASE: the base branch moved. Pull request {{number}} must contain the new tip.
+
+Run `git fetch {{base.remote}} {{base.branch}}` and `git merge {{base.remote}}/{{base.branch}}`. Resolve each conflict, run the tests, and push without force. When GitHub rejects the push, report `blocked` with the output. Else report `pr_open` with the new `HEAD`. When a conflict changes what a commit does, say so in the report.
 ```
 
 **Next pull request**
@@ -138,7 +148,7 @@ Run `git fetch {{base.remote}} {{base.branch}}` and `git rebase {{base.remote}}/
 ```markdown
 NEXT: pull request {{k}} of {{m}} of slice {{id}} is on `{{base.branch}}`.
 
-Run `git fetch {{base.remote}} {{base.branch}}` and `git switch -c {{branch}} {{base.remote}}/{{base.branch}}`. Run the setup of your brief again. Build pull request {{k + 1}} of the plan. Then report `pr_open`.
+Run `git fetch {{base.remote}} {{base.branch}}` and `git switch -c {{branch}} {{base.remote}}/{{base.branch}}`. When one of the two fails, for example because the branch exists, change nothing and report `blocked` with the output. Else run the setup of your brief again, build pull request {{k + 1}} of the plan, and report `pr_open`.
 ```
 
 **Continue**

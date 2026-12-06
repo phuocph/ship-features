@@ -17,7 +17,7 @@ A run merges each approved pull request by default. Set `merge.enabled: false` t
 | Key | Default | Meaning |
 |---|---|---|
 | `base.remote`, `base.branch` | `origin`, `main` | The branch that each pull request targets |
-| `state_dir` | `tmp/ship-features` | The state directory in the main checkout. Git must ignore it |
+| `state_dir` | `tmp/ship-features` | The state directory, a relative path without `..`. The run is in the main checkout, and the report of each sub session is in its own worktree. Git must ignore it |
 | `worktree_dir` | `../<repository name>.worktrees` | The parent directory of each sub session worktree |
 | `spec.dir` | `<state_dir>/specs` | Where `to-slice` writes |
 | `spec.headings` | see below | The heading text of each part of a spec |
@@ -46,7 +46,7 @@ A run merges each approved pull request by default. Set `merge.enabled: false` t
 | `preflight.commands` | empty | Commands that must pass before a run. Each item has `name`, `run` and `expect`: `exit_0` or `no_output` |
 | `limits.parallel` | 2 | The number of slices in flight in one run. Runs do not share the limit |
 | `limits.stall_minutes` | 20 | A turn whose worktree and out files do not change for this time is a stall. The orchestrator sends one notice for it |
-| `notify.command` | null | A shell command with the placeholder `{text}`. Step 7 runs it |
+| `notify.command` | null | A shell command that reads the text of the notice as `"$1"`. Step 7 runs it |
 | `report.language` | `en` | The language of each message to the user |
 
 ## Spec headings
@@ -100,14 +100,14 @@ A headless sub session has nobody to answer a permission prompt, and it runs `gi
 
 ## Notify command
 
-`notify.command` runs through `sh -c` after each `{text}` is replaced by the text of the notice. The text has no quotation mark. Examples:
+The orchestrator runs `sh -c "<notify.command>" ship-features "<text>"`, with both values read from files. The command reads the text of the notice as `"$1"`, so a quotation mark or a `$` in the text stays text. Examples:
 
 ```yaml
 notify:
-  command: osascript -e 'display notification "{text}" with title "ship-features"'
+  command: osascript -e 'on run argv' -e 'display notification (item 1 of argv) with title "ship-features"' -e 'end run' "$1"
 ```
 
 ```yaml
 notify:
-  command: notify-send ship-features '{text}'
+  command: notify-send ship-features "$1"
 ```

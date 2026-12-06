@@ -12,7 +12,7 @@ The skill of this plugin started as a skill of one private project. This file ma
 | `SKILL.md` | 3. Read the report | SKILL.md, "3. Read the report" |
 | `SKILL.md` | 4. Review the plan and the design briefs | SKILL.md, "4. Gates", and `gates` of config.md. 10.7: one loop over the gates, `STAGE: <gate name>` |
 | `SKILL.md` | 5. Run the Codex review loop | [review.md](../skills/ship-features/review.md) and the `review` verb. 10.7: the loop calls the verb, and each heading names the agent and the model of the reviewer |
-| `SKILL.md` | 6. Finish the pull request | SKILL.md, "6. Finish the pull request", and [deploy.md](../skills/ship-features/deploy.md), "Merge". 10.6: the merge points read GitHub right before the merge, with no lock. 10.7: `ci.workflow` and `deploy.workflow` |
+| `SKILL.md` | 6. Finish the pull request | SKILL.md, "6. Finish the pull request", and [deploy.md](../skills/ship-features/deploy.md), "Merge gate". 10.6: the merge gate reads GitHub right before the merge, with no lock. 10.7: `ci.workflow` and `deploy.workflow` |
 | `SKILL.md` | 7. Continue or stop | SKILL.md, "7. Continue or stop". 10.7: `notify.command` and `report.language` |
 | `SKILL.md` | Dry run | SKILL.md, "Dry run" |
 | `SKILL.md` | Resume | SKILL.md, "Resume", and ledger.md, "Owner". 10.7 and 10.8: `wait.sh` reads the `.pid` and `.exit` files and gives `done`, `stopped`, `dead` or `not_started` in place of the app session states. Resume asks the user before it takes a run that another chat wrote in the last 30 minutes |
