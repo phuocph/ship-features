@@ -28,8 +28,10 @@ The sub session takes the permission mode of the orchestrator chat. `sub_session
 
 On a user turn, after the ledger and the briefs are written, start one session for each slice that needs one, in the order of the ledger:
 
-- each `queued` slice with `session_id` null, also beyond `limits.parallel`
+- each `queued` or `waiting` slice with `session_id` null, also beyond `limits.parallel`, whatever its dependencies are
 - each slice parked with `needs_user` and the reason "no desktop session". It gets back the status of `parked_from`.
+
+So preflight point 8 writes a brief for each `waiting` slice too, and step 6 writes no second brief for it. A session waits for `GO`, and the `GO` turn checks out the newest base, after the merges of the slices that it needs.
 
 For each slice, run point 1 of [Turns](../SKILL.md#turns) for its first turn, then call `mcp__ccd_session__start_session` with these values:
 
@@ -41,9 +43,9 @@ For each slice, run point 1 of [Turns](../SKILL.md#turns) for its first turn, th
 
 Write the session id of the result to `session_id` and `owner: sub_session`. Then call the read step and write `worktreePath` to `worktree`. The app makes the worktree and names its branch. The worktree is not under `worktree_dir`. When `worktreePath` is empty, read it again up to 3 times, 10 seconds apart, then park the slice with `needs_user`.
 
-The first turn only writes the report with `REPORT: 1` and `STATUS: waiting`, and ends. After the last start of the turn, wait for each first turn as **Order of a turn** says, with `report_seen` 0. A `waiting` report sets `report_seen` to 1, `owner: orchestrator`, and the `next` "Step 2: Go". The slice keeps the status `queued` and is ready for **Go**. Each other report goes to step 3 as **Read** says.
+The first turn only writes the report with `REPORT: 1` and `STATUS: waiting`, and ends. After the last start of the turn, wait for each first turn as **Order of a turn** says, with `report_seen` 0. A `waiting` report sets `report_seen` to 1, `owner: orchestrator`, and the `next` "Step 2: Go". The slice keeps its status. A `queued` slice is then ready for **Go**, and a `waiting` slice is ready when step 6 gives it the status `queued`. Each other report goes to step 3 as **Read** says.
 
-**No session on another turn.** When a turn that is not a user turn needs a new session, park the slice with `needs_user` and the reason "no desktop session". Examples are a slice that becomes `queued` after a merge, and a slice whose session is gone before its `GO` message. The notice asks the user to type any message in the orchestrator chat. That turn is a user turn, and the start step starts the missing sessions. A slice whose session is gone after its `GO` message parks with `needs_user` and names the session, because its work is in the worktree of that session. The runner has no replacement session.
+**No session on another turn.** A turn that is not a user turn needs a new session only when a session is gone before its `GO` message. Then park the slice with `needs_user` and the reason "no desktop session". While the run lives, the notice asks the user to type any message in the orchestrator chat. That turn is a user turn, and the start step starts the missing sessions. When step 7 ends the run first, the final report asks for a Resume, as for each other `needs_user` slice. A slice whose session is gone after its `GO` message parks with `needs_user` and names the session, because its work is in the worktree of that session. The runner has no replacement session.
 
 ## Go
 
@@ -85,7 +87,7 @@ This replaces point 1 of step 3. A report with `STATUS: waiting` ends the first 
 
 A pending turn of a Desktop slice has an out prefix `slice-<id>/turn-<turn>`. A review of a Desktop slice is a launch of the review adapter, and follows the text of [SKILL.md](../SKILL.md).
 
-**End of a run.** Call the stop step on each pending turn, and read no report. `report_seen`, `out_prefix` and `next` keep their values, so a Resume reads each unread report through step 3, and a `pr_open` report adds its pull request to `prs` there. The final report names each slice whose turn was pending, and says that a Resume handles it.
+**End of a run.** Call the stop step on each pending turn, and read no report. `report_seen`, `out_prefix` and `next` keep their values, so a Resume reads each unread report through step 3, and a `pr_open` report adds its pull request to `prs` there. The final report names each slice whose turn was pending, and says that a Resume handles it. For each such slice, it also names each branch of the slice (`branch` and `pr_branches`) and the open pull request of that branch, from `gh pr list --repo <host>/<repo> --head <branch> --state open --json number,url`.
 
 **Resume.** For each pending turn, run **Wait** with the limit 1 and the stall minutes 0. `done` and `stopped` follow **Wait**. For `timeout`, call the read step, and handle its state as `stalled` of **Wait** says. A Resume that the user typed is a user turn, so it ends with the start step. A change of `models.sub_session` calls the end step on each session without its `GO` message, writes `session_id` and `worktree` null, and the start step starts a new session for each of these slices.
 
