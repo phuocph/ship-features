@@ -21,7 +21,7 @@ Versions: Claude Code 2.1.287 (`claude` on `PATH`), Claude Code 2.1.335 (inside 
 | 7 | Which environment variables identify each agent session? | answered | See "Environment" |
 | 8 | How does each agent find the directory of a plugin skill? | answered for Codex, pending for Claude | See "Plugin skills" |
 | 9 | Does Codex replace `$ARGUMENTS`? | answered: no | See "Plugin skills" |
-| 10 | What is the longest command that Codex waits for? | see the row | See "Codex long command" |
+| 10 | What is the longest command that Codex waits for, and does it have background commands? | answered | See "Codex long command" |
 | 11 | Does a `claude -p` child of a Claude Code session need a cleared environment? | pending | Each adapter clears the session variables of the parent. See "Environment" |
 
 ## Codex sessions
@@ -66,7 +66,25 @@ A test plugin with `.claude-plugin/plugin.json`, `.claude-plugin/marketplace.jso
 
 ## Codex long command
 
-Pending. The call runs `wait.sh` with a limit of 900 seconds.
+One `codex exec` session ran `sh scripts/wait.sh /never/appears 900 <heartbeat>`.
+
+- The session waited the whole 900 seconds. `wait.sh` printed `{"result":"timeout",...,"waited":900}` and exited 1. The session then ended with exit 0 after 916 seconds.
+- Codex started the command as an exec session and read it with `write_stdin` and `yield_time_ms` 30000: 27 reads in 15 minutes. Each read is one model request.
+- The session used 659436 input tokens, 635520 of them cached, and 2719 output tokens.
+- Codex has background commands, but no notice when a command ends. The session polls.
+
+Effect: a Codex orchestrator can call `wait.sh` with a long limit, but each 30 seconds of a wait cost one model request. Section 10.4, point 3 of the plan stays as it is: Codex calls `wait.sh` again until the result is `done`. `SKILL.md` gives Codex a limit of 1800 seconds for one call.
+
+## Adapter checks
+
+| Adapter | `check sub` | `check review` | `start` | `send` | `review` |
+|---|---|---|---|---|---|
+| `codex.sh` | pass | pass | pass, call 9 | pass, call 10 | pass, call 11 |
+| `claude.sh` | fails as expected: `problem` "not signed in", `fix` "Run: claude auth login" | pending | pending | pending | pending |
+
+`claude.sh self` inside this desktop session printed the session id, the model `claude-opus-5-5` from the transcript and the effort `high` from `CLAUDE_EFFORT`. `codex.sh self` and `fake.sh self` exit 1 here, so the detection of preflight finds one agent.
+
+`codex.sh start` and `send` ran with `-c sandbox_mode="workspace-write"`, because the prompts write only a file of the worktree.
 
 ## Real calls
 
@@ -79,4 +97,7 @@ Pending. The call runs `wait.sh` with a limit of 900 seconds.
 | 5 | codex | `exec review --base origin/main --output-schema` | Row 6 | exit 0, plain text message |
 | 6 | codex | `exec '$sf-probe ...'` | Rows 8 and 9 | skill not found |
 | 7 | codex | `exec '$sf-probe-plugin:sf-probe alpha beta --flag x'` | Rows 8 and 9 | skill ran |
-| 8 | codex | `exec` that runs `wait.sh` with 900 seconds | Row 10 | pending |
+| 8 | codex | `exec` that runs `wait.sh` with 900 seconds | Row 10 | exit 0 after 916 seconds |
+| 9 | codex | `codex.sh start` with "Write the word ok to the file probe.txt and stop." | Phase 3 | exit 0, `probe.txt` has `ok`, `session.json` has `gpt-6-luna` and `low` from the session record |
+| 10 | codex | `codex.sh send` with "Append the word again to probe.txt and stop." | Phase 3 | exit 0, same session id, `probe.txt` has a second line |
+| 11 | codex | `codex.sh review` of a worktree of `probe-worktree.sh create` | Phase 3 | exit 0, `review.json` valid by the schema with verdict `correct`, `threads` has one model and effort |
