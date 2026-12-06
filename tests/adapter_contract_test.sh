@@ -334,9 +334,11 @@ release_tree=$(printf '100644 blob %s\td.txt\n' "$(printf 'release only line\n' 
 git -C "$wt" update-ref refs/remotes/upstream/release "$(git -C "$wt" commit-tree "$release_tree" -p HEAD -m 'Release only')"
 printf 'release diff line\n' > "$wt/c.txt"
 if ! { git -C "$wt" add c.txt && git -C "$wt" commit -qm 'Add c'; }; then fail "cannot commit in the worktree"; fi
+printf 'second head line\n' > "$wt/e.txt"
+if ! { git -C "$wt" add e.txt && git -C "$wt" commit -qm 'Add e'; }; then fail "cannot commit in the worktree"; fi
 stubbed STUB_STDIN="$tmp/claude-review-2.in" SHIP_FEATURES_REVIEW_HISTORY=var/rounds sh "$skill/adapters/claude.sh" review "$wt" upstream/release m-x e-x "$run_dir/slice-cli/claude-review-2" docs/RULES.md '## Checks' > "$tmp/out" || fail "claude review with other inputs: $(cat "$tmp/out")"
 ! grep -q -F -e '+probe diff line' -e 'release only line' "$tmp/claude-review-2.in" || fail "claude review with base upstream/release has a change outside HEAD since the merge base"
-for want in 'git diff upstream/release...HEAD' 'the section "## Checks" of docs/RULES.md' 'each file in var/rounds' '+release diff line'; do
+for want in 'git diff upstream/release...HEAD' 'the section "## Checks" of docs/RULES.md' 'each file in var/rounds' '+release diff line' '+second head line'; do
   grep -q -F -- "$want" "$tmp/claude-review-2.in" || fail "claude review prompt lacks: $want"
 done
 jq -e '.model == "gpt-a" and .effort == "high" and .threads == [{model: "gpt-a", effort: "high"}, {model: "gpt-b", effort: "low"}]' "$run_dir/slice-cli/codex-review.session.json" > /dev/null || fail "codex review threads: $(cat "$run_dir/slice-cli/codex-review.session.json")"
