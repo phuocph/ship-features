@@ -29,23 +29,12 @@ The skill has no model id and no effort level. A role without a flag uses the de
 
 - **Main checkout.** The first `worktree` line of `git worktree list --porcelain`. Each path of the config is relative to it.
 - **State directory.** `state_dir` in the main checkout. Git ignores it. [ledger.md](ledger.md) has its layout, the ledger schema, the status values, the owner of each stop point, the pause reasons and the park reasons.
-- **Run.** `<state_dir>/runs/<run id>/`. The run id is `<YYYYMMDD-HHMM>-<8 random hex characters>`. Before the first `mkdir`, check the physical path of `<state_dir>/runs`. The nearest part of it that exists must be inside the main checkout after each symbolic link. It can be the main checkout itself only as `.`, so a link to the checkout fails. No directory from it up to the main checkout may hold a `run.json`, so a link into another run fails. A failure stops the run, and names the path:
-
-  ```bash
-  cd "<main checkout>" && top=$(pwd -P) && d="<state_dir>/runs" || exit 1
-  while [ ! -e "$d" ] && [ ! -L "$d" ]; do d=$(dirname "$d"); done
-  p=$(cd -P "$d" && pwd) || exit 1
-  case "$p/" in "$top/"*) ;; *) exit 1 ;; esac
-  [ "$p" != "$top" ] || [ "$d" = . ] || exit 1
-  while [ "$p" != "$top" ]; do [ ! -e "$p/run.json" ] || exit 1; p=$(dirname "$p"); done
-  ```
-
-  Then run `mkdir -p <state_dir>/runs`, then create the run directory with `mkdir` without `-p`. When that `mkdir` fails and the directory exists, make a new id. Each other failure stops the run.
+- **Run.** `<state_dir>/runs/<run id>/`. The run id is `<YYYYMMDD-HHMM>-<8 random hex characters>`. Run `mkdir -p "<state_dir>/runs"` in the main checkout, then create the run directory with `mkdir` without `-p`. When that `mkdir` fails and the directory exists, make a new id. Each other failure stops the run.
 - **Paths in commands.** Put each path that you put into a command in double quotes, as one argument. A path can have a space, for example a checkout named `My Shop`.
 - **One writer.** This session is the only writer of its run directory. Write the ledger to `run.json.tmp` in the run directory, then rename it to `run.json` with `mv`. Write `orchestrator.updated_at` with each write. Read the ledgers of other runs and write none of them. No script writes a ledger.
 - **Unique names.** The ledger has a counter for each kind of file: `turn` of each slice, `round` and `try` of each pull request, and `probe` of the run. Add 1 to the counter and write the ledger before you start the process that writes the files. So two processes never get one out prefix. A counter that names files never goes down, so no out prefix is used again.
 - **Brief.** `slice-<id>/brief.md` in the run directory, the first prompt of the sub session. [session-brief.md](session-brief.md) has the template and the later messages.
-- **Report.** `<state_dir>/report-<run id>-<slice id>.md` relative to the worktree of the sub session. The sub session writes it at the end of each turn. The name holds the run id, so two runs never name one report file, also when a setup links `tmp` to a shared directory. The brief tells the sub session to write nothing to a path that is a symbolic link.
+- **Report.** `<state_dir>/report-<run id>-<slice id>.md` relative to the worktree of the sub session. The sub session writes it at the end of each turn. The name holds the run id, so two runs never name one report file, also when a setup links `tmp` to a shared directory.
 - **GitHub repository.** `<host>` and `<repo>` (`<owner>/<name>`) come from the URL of `git remote get-url <base.remote>`, for example `github.com` and `acme/shop` of `git@github.com:acme/shop.git`. Each `gh pr`, `gh run` and `gh workflow` command runs with `--repo <host>/<repo>`. Each `gh api` command runs with `--hostname <host>` and names the repository in its path, `repos/<repo>/`, or in its GraphQL arguments. `gh auth status` runs with `--hostname <host>`. So a `gh repo set-default` of the checkout changes nothing.
 
 **Which run is mine.** At the start of each turn, run `self` of your adapter. Only an exit 0 with a session id that is not null finds a ledger, the ledger whose `orchestrator.session_id` is that id. A null id matches no ledger, also a ledger with a null id, so such a session takes a run only with `--run <id>` and the takeover question of [Resume](#resume), point 1. A call with `--run <id>` takes that run over by [Resume](#resume). A call without a slice, without `--run` and without a ledger of this session lists the runs of `<state_dir>/runs/` whose ledger has `ended_at` null, with the slices of each one and their status, and stops.

@@ -44,7 +44,7 @@ When a "{{spec.headings.scope}}" bullet, a rule of `{{rules.file}}` or the code 
 
 ## Return contract
 
-Each turn ends with one status. Before the turn ends, write `{{state_dir}}/report-{{run id}}-{{id}}.md` in your worktree. Replace the previous content. Right before each write, run `[ ! -L "{{state_dir}}/report-{{run id}}-{{id}}.md" ]`, with the path in double quotes as one operand. When the path is a symbolic link, write nothing and end the turn. The orchestrator reads this file and not your final message.
+Each turn ends with one status. Before the turn ends, write `{{state_dir}}/report-{{run id}}-{{id}}.md` in your worktree. Replace the previous content. The orchestrator reads this file and not your final message.
 
 The report starts with these lines:
 

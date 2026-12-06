@@ -13,25 +13,17 @@ Step 5 of [ship-features](SKILL.md). A `pr_open` report starts a round. Each rev
 2. **Run the review.** Prepare the worktree, then run the `review` verb as [Turns](SKILL.md#turns) says:
 
    ```bash
-   cd <worktree> && top=$(pwd -P) && [ -n "$top" ] || exit 96
-   [ "$(git rev-parse HEAD)" = "<head sha>" ] || exit 91
+   cd "<worktree>" && [ "$(git rev-parse HEAD)" = "<head sha>" ] || exit 91
    git fetch <base.remote> <base.branch> || exit 92
-   h="<review.history_dir>" d=$h
-   while [ ! -e "$d" ] && [ ! -L "$d" ]; do d=$(dirname "$d"); done
-   p=$(cd -P "$d" && pwd) || exit 93
-   case "$p/" in "$top"/*) ;; *) exit 93 ;; esac
-   mkdir -p "$h" || exit 93
-   p=$(cd -P "$h/.." && pwd) || exit 93
-   case "$p/" in "$top"/*) ;; *) exit 93 ;; esac
-   rm -rf "$h" && mkdir "$h" || exit 93
-   for f in <run directory>/slice-<id>/review-pr<number>-r*.comment.md; do [ ! -e "$f" ] || cp "$f" "$h/" || exit 94; done
+   rm -rf "<worktree>/<review.history_dir>" && mkdir -p "<worktree>/<review.history_dir>" || exit 93
+   for f in <run directory>/slice-<id>/review-pr<number>-r*.comment.md; do [ ! -e "$f" ] || cp "$f" "<worktree>/<review.history_dir>/" || exit 94; done
    echo "<head sha>" > <out>.head || exit 95
    SHIP_FEATURES_REVIEW_HISTORY=<review.history_dir> nohup sh <skill>/adapters/<review agent>.sh review <worktree> <base.remote>/<base.branch> <review model> <review effort> <out> <rules.file> "<review.rules_heading>" <review.flags.<review agent> ...> > "<out>.out" 2>&1 &
    ```
 
-   Git must ignore `review.history_dir` in the worktree. The directory belongs to the review. Before the first write, `cd -P` on the nearest part of the path that exists must show a directory inside the worktree, so a symbolic link to another directory stops the preparation before `mkdir`. The preparation removes the directory with `rm -rf` on the path itself, never on a glob inside it, and only after `cd -P` shows that its parent is inside the worktree. Then it copies the comment of each earlier round of this pull request. The first round copies nothing. Write `owner: orchestrator` and point 3 with `<out>` in `next`.
-   - An exit 91 or 92 means that no review ran. Go to point 1. After the same exit 2 times in a row, write a `pause` with `review_failed`.
-   - An exit 93, 94, 95 or 96 means that the history directory is outside the worktree or its path could not be read, a copy failed, `<out>.head` could not be written, or the worktree could not be entered. Run no review, and write a `pause` with `review_failed` and the exit.
+   Git must ignore `review.history_dir` in the worktree. The directory belongs to the review. The preparation removes the directory with `rm -rf` on the path itself, never on a glob inside it. Then it copies the comment of each earlier round of this pull request. The first round copies nothing. Write `owner: orchestrator` and point 3 with `<out>` in `next`.
+   - An exit 91 or 92 means that no review ran. Go to point 1.
+   - An exit 93, 94 or 95 means that the history directory could not be made, a copy failed, or `<out>.head` could not be written. Run no review, and write a `pause` with `review_failed` and the exit.
 3. **Find a failed run.** A failed run is not a round. The run failed when one of these is true:
    - `wait.sh` gave `dead` for `<out>`.
    - `<out>.exit` is not 0.

@@ -74,7 +74,7 @@ A `pause` stops the whole run. The user owes the fix, and the slice of the pause
 |---|---|---|
 | `agent_quota` | A turn of the sub session ended with a non-zero exit and `limit: true` | The turn again: `CONTINUE` |
 | `reviewer_quota` | The output of the reviewer shows a usage limit or a rate limit | Review point 1 |
-| `review_failed` | Two review runs in a row failed for another cause, the preparation of point 2 gave the same exit 2 times in a row, or the reviewer loaded only a part of `rules.file` | Review point 1 |
+| `review_failed` | Two review runs in a row failed for another cause, the preparation of point 2 gave the exit 93, 94 or 95, or the reviewer loaded only a part of `rules.file` | Review point 1 |
 | `reviewer_mismatch` | A review ran with another model or another effort than `models.reviewer` | Review point 1 |
 | `session_model_mismatch` | A turn ran with another model or another effort than `models.sub_session` | The probe of the sub session again, then the turn |
 | `deploy_failed` | The **Deploy** point of the [merge gate](deploy.md#merge-gate) found that the newest deploy run of the base failed, and the run has no `--hammer` | The merge gate. The user fixes the deploy or calls the run again with `--hammer` |
