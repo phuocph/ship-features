@@ -143,7 +143,7 @@ Each slice that needs the parked slice stays `waiting`. Each other slice continu
 
 ## Final report
 
-With `--hammer`, the final report starts with a deploy section:
+With `--hammer`, the final report has a deploy section right after the run id:
 
 - The production commit and the tip of `<base>`, after a fetch.
 - Each merged pull request of the run whose `merge_sha` is not an ancestor of the production commit. `git merge-base --is-ancestor <merge_sha> <production commit>` gives the answer.
