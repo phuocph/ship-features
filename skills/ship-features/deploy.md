@@ -4,7 +4,7 @@ Step 6 of [ship-features](SKILL.md) with merge on. Without `ci.workflow`, a merg
 
 `<base>` is `<base.remote>/<base.branch>`. No run keeps a record of the deploy. Each read asks GitHub.
 
-**GitHub reads.** Each `gh` command names the repository as [State](SKILL.md#state) says. In the deploy check and in the merge gate, a read that exits non-zero, prints nothing or prints an empty list is a stop and never a pass, unless its point says what that exit means. A deploy state without a deploy run is the same stop. Merge nothing, and write a `pause` with `github_unreadable`, the command and its output. In preflight, the stop ends the preflight with the same text.
+**GitHub reads.** Each `gh` command names the repository as [State](SKILL.md#state) says. In the deploy check and in the merge gate, a read that exits non-zero, prints nothing or prints an empty list is a stop and never a pass, unless its point says what that exit means. The first command of [Deploy state](#deploy-state) says what its empty list means. Merge nothing, and write a `pause` with `github_unreadable`, the command and its output. In preflight, the stop ends the preflight with the same text.
 
 ## Actions on GitHub
 
@@ -24,17 +24,16 @@ The launcher writes its own pid and start to `<run directory>/action-<name>.pid`
 Only with `deploy.workflow`. Without it, the run reads no deploy state.
 
 ```bash
-for s in queued in_progress waiting requested pending; do
-  gh run list --workflow "<deploy.workflow>" --branch <base.branch> --status "$s" --limit 1 --json databaseId,status,url || echo FAILED
-done
-gh run list --workflow "<deploy.workflow>" --branch <base.branch> --status completed --limit 20 --json databaseId,status,conclusion,startedAt,updatedAt,url
+gh run list --workflow "<deploy.workflow>" --branch <base.branch> --limit 100 --json databaseId,status,conclusion,attempt,startedAt,updatedAt,url
 gh run list --workflow "<ci.workflow>" --branch <base.branch> --event push --limit 50 --json databaseId,headSha,status,conclusion,startedAt,updatedAt,url
 ```
 
 A run starts at `startedAt`, and a completed run ends at `updatedAt`. A run can wait in a concurrency queue after GitHub creates it, so no rule uses `createdAt`.
 
-- **An active deploy** is a run of one of the five status lists. GitHub filters each list by its status, so an active deploy behind 20 newer runs is still found. `FAILED` or a failed command is a failed read.
-- **Deploy runs** are the runs of the completed list without the conclusion `skipped`. A skipped run deployed nothing, so it hides no failed deploy.
+- **One read.** The first command reads all states of the deploy runs in one call, so a run that changes its status between two reads is never lost. An empty list from a command that exits 0 means that no deploy run exists. Then no deploy is active, and no deploy failed. A command that exits non-zero is a failed read.
+- **An active deploy** is a run of the first list whose `status` is not `completed`.
+- **Deploy runs** are the runs of the first list with the status `completed` and without the conclusion `skipped`. A skipped run deployed nothing, so it hides no failed deploy.
+- **The newest deploy run** is the deploy run with the latest `updatedAt`. A rerun keeps the id of its run and gets a new `attempt` and new times, so a rerun of an older run of the list counts by its last attempt.
 - **Production is current** when the newest deploy run passed, and no push run of `ci.workflow` on the base ended after that deploy run started.
 - **The production commit** is the `headSha` of the last push run of `ci.workflow` that ended before the newest passed deploy run started.
 - **A run that is not completed.** While an active deploy exists, or a push run of `ci.workflow` on the base has a `status` other than `completed`, wait for it with the limits of [After each merge](#after-each-merge), then read again. This holds for `queued`, `pending`, `waiting`, `requested`, `in_progress` and each status that this file does not name. GitHub shows a run that a `concurrency` group holds as `pending`. A user merge can start these runs.
