@@ -26,7 +26,7 @@ Step 5 of [ship-features](SKILL.md). A `pr_open` report starts a round. Each rev
    rm -rf "$h" && mkdir "$h" || exit 93
    for f in <run directory>/slice-<id>/review-pr<number>-r*.comment.md; do [ ! -e "$f" ] || cp "$f" "$h/" || exit 94; done
    echo "<head sha>" > <out>.head || exit 95
-   SHIP_FEATURES_REVIEW_HISTORY=<review.history_dir> nohup sh <skill>/adapters/<review agent>.sh review <worktree> <base.remote>/<base.branch> <review model> <review effort> <out> <rules.file> "<review.rules_heading>" <review.flags.<review agent> ...> > /dev/null 2>&1 &
+   SHIP_FEATURES_REVIEW_HISTORY=<review.history_dir> nohup sh <skill>/adapters/<review agent>.sh review <worktree> <base.remote>/<base.branch> <review model> <review effort> <out> <rules.file> "<review.rules_heading>" <review.flags.<review agent> ...> > "<out>.out" 2>&1 &
    ```
 
    Git must ignore `review.history_dir` in the worktree. The directory belongs to the review. Before the first write, `cd -P` on the nearest part of the path that exists must show a directory inside the worktree, so a symbolic link to another directory stops the preparation before `mkdir`. The preparation removes the directory with `rm -rf` on the path itself, never on a glob inside it, and only after `cd -P` shows that its parent is inside the worktree. Then it copies the comment of each earlier round of this pull request. The first round copies nothing. Write `owner: orchestrator` and point 3 with `<out>` in `next`.

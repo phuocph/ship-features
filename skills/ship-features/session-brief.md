@@ -66,7 +66,17 @@ Below these lines, give the evidence of the status:
 
 ## Replacement setup
 
-For a replacement session, "Setup" is: "Stay on the branch `{{branch}}` in `{{worktree}}`. Read `git status` and `git log {{base.remote}}/{{base.branch}}..HEAD` first. Then run the setup below again and continue from that state." followed by `sub_session.setup`.
+For a replacement session, "Setup" is: "Stay on the branch `{{branch}}` in `{{worktree}}`. Read `git status` and `git log {{base.remote}}/{{base.branch}}..HEAD` first. Then run the setup below again and continue from that state." followed by `sub_session.setup`. After the brief, the replacement prompt has these lines:
+
+```markdown
+Approved stage: {{last gate of gates_passed, or none}}.
+
+Pending message:
+
+{{the message of next that did not go out, or none}}
+```
+
+Act on the pending message first.
 
 ## Later messages
 
