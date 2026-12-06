@@ -27,15 +27,20 @@ jobs:
           status=0
           cases=$(mktemp -d)
           tab=$(printf '\t')
-          while IFS="$tab" read -r name filter; do
+          cp tests/fixtures/invalid/*.json "$cases/"
+          cp tests/fixtures/invalid/expect.txt "$cases/expect.txt"
+          while IFS="$tab" read -r name want filter; do
             jq "$filter" tests/fixtures/run.json > "$cases/run-$name.json" || status=1
+            printf '%s\t%s\n' "run-$name.json" "$want" >> "$cases/expect.txt"
           done < tests/fixtures/run-cases.txt
-          for f in tests/fixtures/invalid/*.json "$cases"/*.json; do
-            case $f in */review-*) schema=review ;; *) schema=run ;; esac
-            if uvx check-jsonschema==0.33.0 --schemafile "skills/ship-features/schemas/$schema.schema.json" "$f" > /dev/null; then
-              echo "the schema accepts $f"
-              status=1
-            fi
+          for f in "$cases"/*.json; do
+            n=${f##*/}
+            case $n in review-*) schema=review ;; *) schema=run ;; esac
+            want=$(awk -F "$tab" -v n="$n" '$1 == n { print $2 }' "$cases/expect.txt")
+            if [ -z "$want" ]; then echo "no expected error for $n"; status=1; continue; fi
+            if ! jq -e 'type == "object"' "$f" > /dev/null 2>&1; then echo "$n is not one JSON object"; status=1; continue; fi
+            out=$(uvx check-jsonschema==0.33.0 --schemafile "skills/ship-features/schemas/$schema.schema.json" "$f" 2>&1) && { echo "the schema accepts $n"; status=1; continue; }
+            printf '%s\n' "$out" | grep -F -q -- "::$want" || { echo "$n fails for another reason: $out"; status=1; }
           done
           exit $status
       - name: Plugin manifest
