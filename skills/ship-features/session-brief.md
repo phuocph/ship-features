@@ -19,7 +19,7 @@ Read `{{rules.file}}` before you plan, and follow it in each step. Build the sli
 
 ## Setup
 
-Your worktree is `{{worktree}}`, on the branch `{{branch}}`, which starts at the tip of `{{base.remote}}/{{base.branch}}`. Stay on this branch and work only in this worktree. The branch has no upstream. Push only with `git push {{base.remote}} HEAD:refs/heads/<branch>`, where `<branch>` is the branch of the current pull request, also when `{{rules.file}}` gives another push command.
+Your worktree is `{{worktree}}`, on the branch `{{branch}}`, which starts at the tip of `{{base.remote}}/{{base.branch}}`. Stay on this branch and work only in this worktree. The branch has no upstream.
 
 {{sub_session.setup, or "No setup."}}
 
@@ -29,6 +29,7 @@ Your worktree is `{{worktree}}`, on the branch `{{branch}}`, which starts at the
 {{one line for each gate of the config that applies: "- `<name>`: <when>. The orchestrator checks: <the name of each check>."}}
 - A command or a skill that asks the user a question gets the answer from the settled decisions and from `{{rules.file}}`. Put each answer in the report.
 - Run each `gh pr` and `gh run` command with `--repo {{repo}}`.
+- Each push names the branch of the current pull request as an explicit refspec: `git push {{base.remote}} HEAD:refs/heads/<branch>`. Never run a plain `git push`, and never push another branch. This rule replaces each push command of `{{rules.file}}` and of its workflow.
 - Commit no change to these paths: {{protected_paths}}. When the slice needs such a change, put the wanted change in the report.
 {{spec.commit_to line: "- In your first commit, add the spec as a new section of `<spec.commit_to>`.", or nothing}}
 {{sub_session.rules, one line for each rule, or nothing}}
@@ -143,7 +144,7 @@ The rebase form is for a pull request without merge commits after its merge base
 ```markdown
 REBASE: the base branch moved. Pull request {{number}} must start from the new tip.
 
-First check that `git branch --show-current` prints `{{branch}}` and `git rev-parse HEAD` prints `{{approved_sha}}`. When one differs, change nothing and report `blocked` with both outputs. Then run `git fetch {{base.remote}} {{base.branch}}`, and count the commits of the branch with `git rev-list --count {{base.remote}}/{{base.branch}}..HEAD`. Run `git rebase --reapply-cherry-picks {{base.remote}}/{{base.branch}}`. Resolve each conflict and run the tests. Count the commits again with the same command. When the two counts differ, save the output of `git range-diff {{base.remote}}/{{base.branch}} {{approved_sha}} HEAD`, run `git reset --keep {{approved_sha}}`, push nothing, and report `blocked` with both counts and that output. Else push with `git push --force-with-lease=refs/heads/{{branch}}:{{approved_sha}} {{base.remote}} HEAD:refs/heads/{{branch}}`. When GitHub rejects the push, push nothing else, and report `blocked` with the output. Else report `pr_open` with the new `HEAD`. When a conflict changes what a commit does, say so in the report.
+First check that `git branch --show-current` prints `{{branch}}` and `git rev-parse HEAD` prints `{{approved_sha}}`. When one differs, change nothing and report `blocked` with both outputs. Then run `git fetch {{base.remote}} {{base.branch}}`, and count the commits of the branch with `git rev-list --count {{base.remote}}/{{base.branch}}..HEAD`. Run `git rebase --reapply-cherry-picks {{base.remote}}/{{base.branch}}`. Resolve each conflict and run the tests. Count the commits again with the same command. When the two counts differ, write the line `DROPPED: <count before> <count after>` below the report lines, save the output of `git range-diff {{base.remote}}/{{base.branch}} {{approved_sha}} HEAD`, run `git reset --keep {{approved_sha}}`, push nothing, and report `blocked` with both counts and that output. Else push with `git push --force-with-lease=refs/heads/{{branch}}:{{approved_sha}} {{base.remote}} HEAD:refs/heads/{{branch}}`. When GitHub rejects the push, push nothing else, and report `blocked` with the output. Else report `pr_open` with the new `HEAD`. When a conflict changes what a commit does, say so in the report.
 ```
 
 The merge form is for a pull request with merge commits. A rebase drops the changes that a merge commit makes itself, so this form merges the base and rewrites no commit:
@@ -156,10 +157,12 @@ First check that `git branch --show-current` prints `{{branch}}` and `git rev-pa
 
 **Next pull request**
 
+`{{next branch}}` is the entry of `pr_branches` for pull request {{k + 1}}.
+
 ```markdown
 NEXT: pull request {{k}} of {{m}} of slice {{id}} is on `{{base.branch}}`.
 
-Run `git fetch {{base.remote}} {{base.branch}}` and `git switch --no-track -c {{branch}} {{base.remote}}/{{base.branch}}`. When one of the two fails, for example because the branch exists, change nothing and report `blocked` with the output. Else run the setup of your brief again, build pull request {{k + 1}} of the plan, push it only with `git push {{base.remote}} HEAD:refs/heads/{{branch}}`, and report `pr_open`.
+Run `git fetch {{base.remote}} {{base.branch}}` and `git switch --no-track -c {{next branch}} {{base.remote}}/{{base.branch}}`. When one of the two fails, for example because the branch exists, change nothing and report `blocked` with the output. Else run the setup of your brief again, build pull request {{k + 1}} of the plan, push it only with `git push {{base.remote}} HEAD:refs/heads/{{next branch}}`, and report `pr_open`.
 ```
 
 **Continue**
