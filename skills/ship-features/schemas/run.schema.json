@@ -132,6 +132,13 @@
       ],
       "pattern": "^/"
     },
+    "probe_head": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "pattern": "^[0-9a-f]{40}$"
+    },
     "action": {
       "type": "integer",
       "minimum": 0
@@ -674,6 +681,7 @@
     "probe",
     "probe_launch",
     "probe_path",
+    "probe_head",
     "action",
     "hammer",
     "config",

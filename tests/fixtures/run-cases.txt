@@ -21,3 +21,5 @@ state-dir-absolute	$.config.state_dir: '/work/tmp/ship-features' does not match	
 without-probe-launch	$: 'probe_launch' is a required property	del(.probe_launch)
 without-probe-path	$: 'probe_path' is a required property	del(.probe_path)
 probe-path-relative	$.probe_path: 'repo.worktrees/r.probe-1' does not match	.probe_path = "repo.worktrees/r.probe-1"
+without-probe-head	$: 'probe_head' is a required property	del(.probe_head)
+probe-head-short	$.probe_head: 'abc123' does not match	.probe_head = "abc123"

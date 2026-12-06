@@ -19,14 +19,30 @@ rm -f "$tmp/post-checkout.ran" "$tmp/post-commit.ran"
 printf 'local line\n' > "$repo/local.txt"
 if ! { git -C "$repo" add local.txt && git -C "$repo" -c user.name=t -c user.email=t@example.com commit -q -m local; }; then fail "cannot commit the local line"; fi
 rm -f "$tmp/post-commit.ran"
+base_tree=$(printf '100644 blob %s\tbase.txt\n' "$(printf 'base only line\n' | git -C "$repo" hash-object -w --stdin)" | git -C "$repo" mktree)
+base=$(git -C "$repo" -c user.name=t -c user.email=t@example.com commit-tree "$base_tree" -p origin/main -m 'Base only')
+git -C "$repo" update-ref refs/remotes/upstream/release "$base"
 fence=$(printf '\140\140\140')
-sed -n '/^1\. \*\*Worktree\.\*\*/,/^2\. \*\*Reviewer\.\*\*/p' "$root/skills/ship-features/SKILL.md" | sed -n "/^ *${fence}bash\$/,/^ *${fence}\$/p" | grep -v "$fence" |
-  sed -e 's/^ *//' -e "s|<main checkout>|$repo|g" -e "s|<probe>|$probe|g" -e 's|<base.remote>/<base.branch>|origin/main|g' -e 's/<run id>/r1/g' -e 's/<k>/1/g' > "$tmp/probe.sh"
-grep -q 'worktree add --detach' "$tmp/probe.sh" || fail "SKILL.md has no probe worktree command"
-(cd "$repo" && sh -e "$tmp/probe.sh" > /dev/null 2>&1) || fail "the probe commands failed: $(cat "$tmp/probe.sh")"
+block() {
+  sed -n "/$1/,/$2/p" "$root/skills/ship-features/SKILL.md" | sed -n "/^ *${fence}bash\$/,/^ *${fence}\$/p" | grep -v "$fence" |
+    sed -e 's/^ *//' -e "s|<main checkout>|$repo|g" -e "s|<probe>|$probe|g" -e 's|<base.remote>/<base.branch>|upstream/release|g' -e 's/<run id>/r1/g' -e 's/<k>/1/g' \
+      -e "s|<probe_path>|${3:-}|g" -e "s|<probe_head>|${4:-}|g" > "$tmp/block.sh"
+  (cd "$repo" && sh -e "$tmp/block.sh" > /dev/null 2>&1)
+}
+block '^1\. \*\*Worktree\.\*\*' '^2\. \*\*Reviewer\.\*\*' || fail "the probe commands failed: $(cat "$tmp/block.sh")"
+grep -q 'worktree add --detach' "$tmp/block.sh" || fail "SKILL.md has no probe worktree command"
 [ "$(git -C "$probe" log -1 --format=%s)" = "Add the ship-features probe line" ] || fail "the probe commit is missing"
-[ "$(git -C "$probe" diff --numstat origin/main HEAD)" = "$(printf '1\t0\tship-features-probe-r1.txt')" ] || fail "the probe adds more than one line to origin/main: $(git -C "$probe" diff --numstat origin/main HEAD)"
+[ "$(git -C "$probe" rev-parse HEAD^)" = "$base" ] || fail "the parent of the probe commit is not the base upstream/release"
+[ "$(git -C "$probe" diff --numstat "$base" HEAD)" = "$(printf '1\t0\tship-features-probe-r1.txt')" ] || fail "the probe adds more than one line to the base: $(git -C "$probe" diff --numstat "$base" HEAD)"
 git -C "$probe" symbolic-ref -q HEAD > /dev/null && fail "the probe worktree has a branch"
+remove() { block '^5\. \*\*Remove\.\*\*' '^A failed probe stops' "$1" "$2"; }
+remove "$probe" "$base" && fail "the remove step ran for a detached worktree with another HEAD"
+[ -d "$probe" ] || fail "the remove step removed a detached worktree with another HEAD"
+git -C "$repo" -c core.hooksPath=/dev/null worktree add -q -b keep "$tmp/wt/branch" origin/main
+remove "$tmp/wt/branch" "$(git -C "$repo" rev-parse origin/main)" && fail "the remove step ran for a worktree with a branch"
+[ -d "$tmp/wt/branch" ] || fail "the remove step removed a worktree with a branch"
+remove "$probe" "$(git -C "$probe" rev-parse HEAD)" || fail "the remove step failed for the probe: $(cat "$tmp/block.sh")"
+[ ! -d "$probe" ] || fail "the remove step left the probe worktree"
 for hook in post-checkout post-commit; do
   [ ! -e "$tmp/$hook.ran" ] || fail "the probe ran the $hook hook of the repository"
 done
