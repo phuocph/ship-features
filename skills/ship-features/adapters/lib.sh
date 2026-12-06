@@ -9,9 +9,7 @@ sf_usage() {
   exit 64
 }
 
-sf_is_default() {
-  case ${1:-} in ''|default) return 0 ;; *) return 1 ;; esac
-}
+sf_is_default() { case ${1:-} in ''|default) return 0 ;; *) return 1 ;; esac; }
 
 sf_abs() {
   case $1 in
