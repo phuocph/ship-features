@@ -2,7 +2,7 @@
 
 Step 5 of [ship-features](SKILL.md). A `pr_open` report starts a round. Each review that gives a verdict on a pull request head is one round. A pull request gets at most `review.max_rounds` rounds after `cap_base`. The target is `review.target_rounds` rounds or fewer. Reviews of two pull requests can run at the same time.
 
-`<review agent>`, `<review model>` and `<review effort>` are `models.reviewer` of the ledger. `<attempt>` is `round` plus 1. `<try>` is `try` of the pull request after you added 1 to it. Set `try` to 0 only when `round` goes up. `round` never goes down, so each `<out>` is new. `<out>` is `<run directory>/slice-<id>/review-pr<number>-r<attempt>-t<try>`. Write `try`, `<out>` and its start time to the ledger before the review starts, as [Turns](SKILL.md#turns), point 1, says.
+`<review agent>`, `<review model>` and `<review effort>` are `models.reviewer` of the ledger. `<attempt>` is `round` plus 1. `<try>` is `try` of the pull request after you added 1 to it. Set `try` to 0 only when `round` goes up. `round` never goes down, so each `<out>` is new. `<out>` is `<run directory>/slice-<id>/review-pr<number>-r<attempt>-t<try>`. Write `try`, `<out>` without `<run directory>/` and its start time to the ledger before the review starts, as [Turns](SKILL.md#turns), point 1, says.
 
 1. **Check the head.** Set the status `reviewing`. Run `gh pr view <number> --json state,baseRefName,headRefName,headRefOid`. A round starts on an open pull request to `base.branch` from the branch of the ledger, with a head that the worktree has and no failed check. Each other case starts no round:
    - A closed pull request gets `closed: true` and parks the slice with `pr_closed`. A merged one gets the handling of Resume, point 5.
