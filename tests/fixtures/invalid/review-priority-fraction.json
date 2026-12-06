@@ -1,0 +1,22 @@
+{
+  "verdict": "incorrect",
+  "explanation": "The export skips orders that have no customer, so the file has fewer rows than the screen.",
+  "findings": [
+    {
+      "title": "[P1] Keep orders without a customer in the export",
+      "body": "The inner join drops each guest order. Export a store with one guest order: the screen shows 3 orders and the file has 2 rows.",
+      "priority": 1.5,
+      "file": "app/exports/order_export.rb",
+      "start_line": 14,
+      "end_line": 16
+    },
+    {
+      "title": "[P3] Name the column header in the locale file",
+      "body": "The header text is a literal string in the class.",
+      "priority": null,
+      "file": "app/exports/order_export.rb",
+      "start_line": 8,
+      "end_line": 8
+    }
+  ]
+}

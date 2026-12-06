@@ -1,0 +1,97 @@
+# Ledger
+
+The ledger of [ship-features](SKILL.md) is `run.json` in the run directory. [run.schema.json](schemas/run.schema.json) is its schema. A dry run writes the same schema to `dry-run.json`. The orchestrator of the run is its only writer. It writes the whole file to `run.json.tmp` after each change of state and renames it to `run.json`.
+
+## State directory
+
+```
+<state_dir>/
+├── specs/                          specs from to-slice
+└── runs/<run id>/
+    ├── run.json                    the ledger
+    ├── notice.txt                  the text of the last notice
+    ├── probe-<k>-*                 the files of probe attempt k
+    └── slice-<id>/
+        ├── spec.md
+        ├── brief.md
+        ├── turn-<k>.*              the files of turn k of the sub session
+        ├── review-pr<n>-r<k>-t<t>.* the files of try t of review round k
+        └── review-pr<n>-replies.md  the replies to findings outside real use
+```
+
+[tests/fixtures/run.json](../../tests/fixtures/run.json) is a full ledger. CI checks it against the schema.
+
+## Runs at the same time
+
+Runs share no local state. Runs of one clone share the base branch on GitHub, the pull requests, the workflow runs and the git object store. Each run reads the ledgers of other runs only to reject a slice or a branch that another open run has. Each check that guards a merge or a deploy reads GitHub right before the action ([deploy.md](deploy.md)). No run keeps a copy of the state of another run.
+
+## Fields
+
+- `ended_at` is null while the run works. The orchestrator writes the time with the final report, after the end of each turn ([End of a run](SKILL.md#7-continue-or-stop)). Resume sets it to null again.
+- `orchestrator` has `agent`, `session_id` and `updated_at`. `session_id` is the session id that `self` of the main adapter printed. `updated_at` is the time of the last ledger write. A session with another id that reads the ledger leaves it alone, unless the call has `--run <id>`. A null id matches no session.
+- `probe` counts the probe attempts of the run. `probe_path` is null, or the path of the probe worktree that exists now. [Probes](SKILL.md#probes) writes and removes it, and so does [Resume](SKILL.md#resume), point 4. `probe_launch` is null, or `{"out_prefix", "out_started"}` of the probe launch that runs now. The two launches of a probe run one after the other, so one record is enough. The end of its out prefix, `-review` or `-sub`, names the stage of the attempt.
+- `failures` has one record for each failed deploy of a merge of this run, only with hammer on. [After the merge](deploy.md#after-the-merge) writes it.
+- `agent` is the main agent. It names the adapter of the orchestrator and of each sub session.
+- `pause` is null, or the reason why the whole run waits: `{"reason": "reviewer_quota", "slice": "order-export", "pr": 12, "since": "<time>", "detail": "<the reset time, or the two values that differ, or null>"}`.
+- `hammer` is true only with `--hammer`. A Resume writes it again from its own flags. The ledger has no merge mode, because each run merges.
+- `config` is the config with each default filled. Each step and each script reads the config from here, so no script reads YAML.
+- `models` has the three roles. Each has `agent`, `model` and `effort`. `sub_session` and `reviewer` also have `confirmed`. Preflight writes the requested values. For `orchestrator`, take the three values of the `self` result. Its `session_id` goes to `orchestrator`. The probes write the reported values and set `confirmed: true`. A model flag of a later call sets `confirmed: false` for its role.
+- `order` is the build order. `requested` keeps the order of the user. Both hold slice ids.
+- `answers` has one item for each open question of each requested slice. `source` is `user`, `proposal`, `deferred`, or `pending` in a dry run.
+- Each SHA has 40 characters. `gh pr merge --match-head-commit` rejects a short SHA.
+
+Each slice of `slices` is keyed by its id, a slug of lowercase ASCII with hyphens:
+
+- `spec` is the path of the spec copy in the run directory. `source` comes from the spec.
+- `parked_from` is the status before a park. A restart gives the slice this status when the park reasons name no other.
+- `owner` is `orchestrator` or `sub_session`, the side that owes the next action. It is null for a slice that is `waiting`, `parked` or `merged`.
+- `next` is the one action that the orchestrator does next for the slice, with its step and point. Write it as a full sentence, because a compaction can leave it as the only record.
+- `turn` is the number of the last turn of the sub session. `out_prefix` is the out prefix of the last turn or review, relative to the run directory, for example `slice-order-export/turn-3`. `out_started` is the time in epoch seconds of the ledger write that named the out prefix. Write all three, and `next` with the out prefix, before the adapter starts, so each stop point has the files of the turn. `stall_notice` is the out prefix that got the stall notice, or null.
+- `report_seen` is the `REPORT` number of the last report that the orchestrator handled. `no_report_turns` counts the turns in a row that ended without a new report. Each new report sets it to 0.
+- `wanted_changes` has each change to `protected_paths` that a report asks for. The final report gives them to the user.
+- `gates_passed` has the name of each approved gate. `plan_rounds` counts the rounds of changes on the current gate. Set it to 0 after each approval.
+- `pr_branches` has the branch of each pull request of the approved plan, in order. Its length is the number of pull requests. `branch` is the branch of the current pull request. [Step 3](SKILL.md#3-read-the-report) writes it, and adds the entry of `prs`, when it accepts a `pr_open` report.
+- In `prs`, `round` counts the reviews that gave a verdict, and never goes down. `cap_base` is the `round` at the last restart after `review_cap`, else 0. The cap of `review.max_rounds` counts the rounds after `cap_base`. `try` counts the review runs of the current round, and [review.md](review.md) sets it to 0 with each new round. `reviewed_sha` is the head of the last review. `approved_sha` is the head that the reviewer approved, and null when the last review did not approve its head. `base_sha` is the merge base before a `REBASE` message, and null when no rebase is open. `follow_ups` counts the findings in the pull request body. `replies` counts the replies of **Real use** of [review.md](review.md). `sent_back` counts the `HEAD` and `CHECKS` messages. `failed_reviews` counts the failed review runs in a row. `closed` is true after someone closed the pull request without a merge. `merged` is true after the merge, and `merge_sha` is the commit on the base branch.
+
+## Status values
+
+| Status | The slice is in this state when |
+|---|---|
+| `queued` | Each slice that it needs is on the base branch, and its sub session has not started |
+| `waiting` | A slice that it needs is not on the base branch. `reason` names it |
+| `planning` | The sub session works on a gate |
+| `building` | Each gate that applies is approved, and no pull request is in review |
+| `reviewing` | A pull request is in the review loop or in the merge of [deploy.md](deploy.md) |
+| `merged` | Each pull request of the plan is on the base branch |
+| `parked` | The run stopped work on the slice. `reason` starts with a park reason |
+
+A slice is in flight while it has the status `planning`, `building` or `reviewing`. The [parallel cap](SKILL.md#2-start-a-slice) counts these slices.
+
+## Pause reasons
+
+A `pause` stops the whole run. The user owes the fix, and the slice of the pause keeps `owner: orchestrator` with the step that failed in `next`.
+
+| Reason | Cause | `next` of the slice |
+|---|---|---|
+| `agent_quota` | A turn of the sub session ended with a non-zero exit and `limit: true` | The turn again: `CONTINUE` |
+| `reviewer_quota` | The output of the reviewer shows a usage limit or a rate limit | Review point 1 |
+| `review_failed` | Two review runs in a row failed for another cause, the preparation of point 2 gave the exit 93, 94 or 95, or the reviewer loaded only a part of `rules.file` | Review point 1 |
+| `reviewer_mismatch` | A review ran with another model or another effort than `models.reviewer` | Review point 1 |
+| `session_model_mismatch` | A turn ran with another model or another effort than `models.sub_session` | The probe of the sub session again, then the turn |
+| `deploy_failed` | The **Deploy** point of the [merge gate](deploy.md#merge-gate) found that the newest deploy run of the base failed, and hammer is off | The merge gate. The user fixes the deploy or calls the run again with `--hammer` |
+| `github_unreadable` | A GitHub read of the deploy check or the merge gate of [deploy.md](deploy.md) failed or gave nothing, or its **Base** point could not fetch the tip of the base | The merge gate |
+
+## Park reasons
+
+A parked slice starts again when the user names it in the arguments or answers its question. The last column says what the restart does. A restart to the status `planning`, `building` or `reviewing` waits for the [parallel cap](SKILL.md#2-start-a-slice).
+
+| Reason | Cause | The restart |
+|---|---|---|
+| `needs_user` | The sub session reported `blocked`, and only the user can remove the blocker. Or a pull request got 3 `HEAD` or `CHECKS` messages. Or step 2 could not create the branch, because another run has it. Or a rebase dropped a commit of the approved head. Or the guard of migrations found no production commit. Or `check sub` failed in the worktree. Or the merge gate found a merge queue, auto-merge, another base, or a merge that it could not confirm | A slice with `session_id` null never started, so run step 2 again from point 2. For each other slice, write the answer of the user to `answers` and send it. Set `sent_back` to 0. The status is `parked_from` |
+| `no_report` | `no_report_turns` reached 2, by **No report** of [Turns](SKILL.md#turns) | Set `no_report_turns` to 0 and send `CONTINUE` |
+| `plan_rounds` | The third round of changes on one gate still failed | Set `plan_rounds` to 0 and send the answer of the user with the failed checks |
+| `review_cap` | Round `review.max_rounds` after `cap_base` did not approve the pull request | Set `cap_base` to `round` and `sent_back` to 0, and go to review point 1. `round` and `try` keep their values, so no out prefix is used again |
+| `deploy_behind` | Hammer is on, production is not current, and the pull request has a file that the guard of [deploy.md](deploy.md) holds back | No name is necessary. The slice runs the merge gate when production is current |
+| `user_item` | The reviewer approved the head, and the pull request has an item of `merge.user_items` | The user merges the pull request. Resume, point 5, runs [After the merge](deploy.md#after-the-merge) |
+| `disputed_finding` | The reviewer gave a finding again after the orchestrator found it false | Send the decision of the user to the sub session. The next `pr_open` report starts a round |
+| `pr_closed` | Someone closed the pull request without a merge | Set the status `building` and send `CONTINUE`. The sub session opens a new pull request from its branch |

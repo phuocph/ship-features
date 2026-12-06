@@ -1,0 +1,14 @@
+{
+  "name": "ship-features",
+  "owner": { "name": "phuocph", "url": "https://github.com/phuocph" },
+  "description": "The ship-features plugin.",
+  "plugins": [
+    {
+      "name": "ship-features",
+      "source": "./",
+      "description": "Ship spec files as reviewed pull requests, with one agent that builds and a second agent that reviews.",
+      "category": "engineering",
+      "keywords": ["orchestration", "code-review", "pull-request", "spec"]
+    }
+  ]
+}

@@ -1,0 +1,59 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - name: shellcheck
+        run: uvx --from shellcheck-py==0.10.0.1 shellcheck -s sh skills/ship-features/scripts/*.sh skills/ship-features/adapters/*.sh tests/*.sh
+      - name: Example configs
+        run: uvx check-jsonschema==0.33.0 --schemafile skills/ship-features/schemas/config.schema.json examples/*/.ship-features.yml
+      - name: Fixture ledger
+        run: uvx check-jsonschema==0.33.0 --schemafile skills/ship-features/schemas/run.schema.json tests/fixtures/run.json
+      - name: Fixture review
+        run: uvx check-jsonschema==0.33.0 --schemafile skills/ship-features/schemas/review.schema.json tests/fixtures/review.json
+      - name: Invalid fixtures
+        run: |
+          status=0
+          cases=$(mktemp -d)
+          tab=$(printf '\t')
+          cp tests/fixtures/invalid/*.json "$cases/"
+          cp tests/fixtures/invalid/expect.txt "$cases/expect.txt"
+          while IFS="$tab" read -r name want filter; do
+            jq "$filter" tests/fixtures/run.json > "$cases/run-$name.json" || status=1
+            printf '%s\t%s\n' "run-$name.json" "$want" >> "$cases/expect.txt"
+          done < tests/fixtures/run-cases.txt
+          for f in "$cases"/*.json; do
+            n=${f##*/}
+            case $n in review-*) schema=review ;; *) schema=run ;; esac
+            want=$(awk -F "$tab" -v n="$n" '$1 == n { print $2 }' "$cases/expect.txt")
+            if [ -z "$want" ]; then echo "no expected error for $n"; status=1; continue; fi
+            if ! jq -e 'type == "object"' "$f" > /dev/null 2>&1; then echo "$n is not one JSON object"; status=1; continue; fi
+            out=$(uvx check-jsonschema==0.33.0 --schemafile "skills/ship-features/schemas/$schema.schema.json" "$f" 2>&1) && { echo "the schema accepts $n"; status=1; continue; }
+            printf '%s\n' "$out" | grep -F -q -- "::$want" || { echo "$n fails for another reason: $out"; status=1; }
+          done
+          exit $status
+      - name: Plugin manifest
+        run: |
+          if command -v claude > /dev/null; then claude plugin validate --strict . && claude plugin validate --strict .claude-plugin/plugin.json; else echo "claude CLI not on the runner, validate skipped"; fi
+
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, ubuntu-24.04, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Tests
+        run: sh tests/run.sh

@@ -1,0 +1,23 @@
+config-partial	$.config: 'merge' is a required property	del(.config.merge)
+deploy-without-ci	$.config.ci.workflow: None is not of type 'string'	.config.deploy.workflow = "Deploy"
+empty-flags	$.config.sub_session.flags.codex: [] should be non-empty	.config.sub_session.flags.codex = []
+history-dir-1	$.config.review.history_dir: '' does not match	.config.review.history_dir = ""
+history-dir-2	$.config.review.history_dir: '.' does not match	.config.review.history_dir = "."
+history-dir-3	$.config.review.history_dir: '..' does not match	.config.review.history_dir = ".."
+history-dir-4	$.config.review.history_dir: '/tmp' does not match	.config.review.history_dir = "/tmp"
+history-dir-5	$.config.review.history_dir: '../x' does not match	.config.review.history_dir = "../x"
+history-dir-6	$.config.review.history_dir: 'tmp/../x' does not match	.config.review.history_dir = "tmp/../x"
+history-dir-7	$.config.review.history_dir: 'tmp/./x' does not match	.config.review.history_dir = "tmp/./x"
+pr-without-base-sha	$.slices['order-export'].prs[0]: 'base_sha' is a required property	del(.slices["order-export"].prs[0].base_sha)
+pr-without-try	$.slices['order-export'].prs[0]: 'try' is a required property	del(.slices["order-export"].prs[0].try)
+rules-file-absolute	$.config.rules.file: '/abs/AGENTS.md' does not match	.config.rules.file = "/abs/AGENTS.md"
+slice-without-no-report-turns	$.slices['order-export']: 'no_report_turns' is a required property	del(.slices["order-export"].no_report_turns)
+slice-without-source	$.slices['order-export']: 'source' is a required property	del(.slices["order-export"].source)
+spec-dir-absolute	$.config.spec.dir: '/abs/specs' does not match	.config.spec.dir = "/abs/specs"
+backlog-file-absolute	$.config.backlog.file: '/abs/backlog.md' does not match	.config.backlog.file = "/abs/backlog.md"
+commit-to-absolute	$.config.spec.commit_to: '/abs/specs' does not match	.config.spec.commit_to = "/abs/specs"
+state-dir-absolute	$.config.state_dir: '/work/tmp/ship-features' does not match	.config.state_dir = "/work/tmp/ship-features"
+without-probe-launch	$: 'probe_launch' is a required property	del(.probe_launch)
+without-probe-path	$: 'probe_path' is a required property	del(.probe_path)
+probe-path-relative	$.probe_path: 'repo.worktrees/r.probe-1' does not match	.probe_path = "repo.worktrees/r.probe-1"
+worktree-relative	$.slices['order-export'].worktree: '../shop.worktrees/r-order-export' does not match	.slices["order-export"].worktree = "../shop.worktrees/r-order-export"
