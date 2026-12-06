@@ -27,8 +27,8 @@ The skill of this plugin started as a skill of one private project. This file ma
 | `ledger.md` | Park reasons | ledger.md, "Park reasons" |
 | `session-brief.md` | Template | [session-brief.md](../skills/ship-features/session-brief.md), "Template". 10.7: "Branch" became "Setup", and the rule for questions fits each agent |
 | `session-brief.md` | Later messages | session-brief.md, "Later messages" and "Replacement setup" |
-| `hammer.md` | Deployed commit | deploy.md, "Deploy state", and "The deploy of the merge" of "After each merge" |
-| `hammer.md` | After each merge | deploy.md, "After each merge" |
+| `hammer.md` | Deployed commit | deploy.md, "Deploy state", and "The deploy of the merge" of "After the merge" |
+| `hammer.md` | After each merge | deploy.md, "After the merge" |
 | `hammer.md` | Guard for migrations | deploy.md, "Guard for migrations", with the paths and rules in `deploy.guard` of config.md |
 | `hammer.md` | Final report | deploy.md, "Final report" |
 | The stall script of the old skill | The whole script | The result `stalled` of [scripts/wait.sh](../skills/ship-features/scripts/wait.sh), and the stall notice of SKILL.md, "Turns". 10.7: no stall process |

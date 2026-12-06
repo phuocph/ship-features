@@ -5,7 +5,7 @@ Step 5 of [ship-features](SKILL.md). A `pr_open` report starts a round. Each rev
 `<review agent>`, `<review model>` and `<review effort>` are `models.reviewer` of the ledger. `<attempt>` is `round` plus 1. `<try>` is `try` of the pull request after you added 1 to it. Set `try` to 0 only when `round` goes up. `round` never goes down, so each `<out>` is new. `<out>` is `<run directory>/slice-<id>/review-pr<number>-r<attempt>-t<try>`. Write `try`, `<out>` without `<run directory>/` and its start time to the ledger before the review starts, as [Turns](SKILL.md#turns), point 1, says.
 
 1. **Check the head.** Set the status `reviewing`. Run `gh pr view <number> --json state,baseRefName,headRefName,headRefOid`. A round starts on an open pull request to `base.branch` from the branch of the ledger, with a head that the worktree has and no failed check. Each other case starts no round:
-   - A closed pull request gets `closed: true` and parks the slice with `pr_closed`. A merged one gets the handling of Resume, point 5.
+   - A closed pull request gets `closed: true` and parks the slice with `pr_closed`. A merged one runs [After the merge](deploy.md#after-the-merge).
    - `headRefOid` differs from `git -C <worktree> rev-parse HEAD`, or `git -C <worktree> status --porcelain --untracked-files=no` prints a line. Send the `HEAD` message.
    - `gh pr checks <number>` shows a failed check. Send the `CHECKS` message.
 

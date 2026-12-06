@@ -32,24 +32,21 @@ The deploy read has no `--branch`, because GitHub records a `workflow_run` deplo
   ```
 - **Production is current** when the newest deploy run passed, and no push run of `ci.workflow` on the base ended after that deploy run started.
 - **The production commit** is the `headSha` of the last push run of `ci.workflow` that ended before the newest passed deploy run started. When no deploy run passed, there is no production commit.
-- **A run that is not completed.** While an active deploy exists, or a push run of `ci.workflow` on the base has a `status` other than `completed`, wait for it with the limits of [After each merge](#after-each-merge), then read again. This holds for `queued`, `pending`, `waiting`, `requested`, `in_progress` and each status that this file does not name. GitHub shows a run that a `concurrency` group holds as `pending`. A user merge can start these runs.
+- **A run that is not completed.** While an active deploy exists, or a push run of `ci.workflow` on the base has a `status` other than `completed`, wait for it with the limits of [After the merge](#after-the-merge), then read again. This holds for `queued`, `pending`, `waiting`, `requested`, `in_progress` and each status that this file does not name. GitHub shows a run that a `concurrency` group holds as `pending`. A user merge can start these runs.
 
 **Deploy check of preflight and Resume.** With `deploy.workflow`, read the deploy state. When the newest deploy run failed and the run has no `--hammer`, the run merges nothing onto a production that is behind. Stop, and name that run. With `--hammer`, name it in the message of preflight point 6 and continue.
 
 ## Merge gate
 
-Each path to a merge, and each `REBASE` message for a merge, goes through the whole gate from point 1. These paths are an approved review, the `pr_open` report after a rebase, a Resume, a `deploy_behind` slice whose production is current, and each wait inside the gate. Each pass reads each value again. No value of an earlier pass counts. Between the last read and the action, wait for nothing.
+Each approved pull request runs the merge gate, always from its start. It runs after an approved review, after the `pr_open` report of a rebase, on a Resume, for a `deploy_behind` slice whose production is current, and after each wait inside the gate. Each run reads each value again, so a repeat is safe. No value of an earlier run counts. Between the last read and the merge, wait for nothing.
 
-**A merge of this run** is a merge of a pull request whose slice has `merge <number> at <approved_sha>` or merge point 9 in `next`. Point 8 writes `merge <number> at <approved_sha>` before its command, so the ledger names each merge that this run can have started. A pass that starts while `next` is `merge <number> at <approved_sha>` keeps that `next` until point 2 reads the pull request. Each other merge is a merge of the user.
-
-1. **Each approved pull request.** The merge points run for each approved pull request. The run has no merge option.
-2. **Pull request.** `gh pr view <number> --json state,baseRefName,headRefOid,autoMergeRequest,mergeCommit`.
-   - `MERGED`: a merge of this run goes to point 9. A merge of the user gets the handling of Resume, point 5.
+1. **Pull request.** `gh pr view <number> --json state,baseRefName,headRefOid,autoMergeRequest,mergeCommit`.
+   - `MERGED`: run [After the merge](#after-the-merge).
    - `CLOSED`: write `closed: true`, and park the slice with `pr_closed`.
    - `baseRefName` is not `base.branch`: park the slice with `needs_user`, with the base in `reason`.
    - `headRefOid` is not `approved_sha`: start a new round at point 1 of [review.md](review.md).
    - `autoMergeRequest` is not null: park the slice with `needs_user`. Auto-merge can merge the pull request later without this gate. The user decides.
-3. **Merge queue.** `<owner>` and `<name>` are the two parts of `<repo>`:
+2. **Merge queue.** `<owner>` and `<name>` are the two parts of `<repo>`:
 
    ```bash
    gh api --hostname <host> graphql -f query='query($o:String!,$r:String!,$b:String!){repository(owner:$o,name:$r){mergeQueue(branch:$b){id}}}' -f o=<owner> -f r=<name> -f b=<base.branch> \
@@ -57,9 +54,9 @@ Each path to a merge, and each `REBASE` message for a merge, goes through the wh
    ```
 
    Exit 0 with `none` passes. `queue` parks the slice with `needs_user`, because a queue merges after this gate, so the run never puts a pull request into a queue. Each other result is a failed read.
-4. **User items.** The pull request has none of the items of the section `merge.user_items` of `rules.file` on the base branch. Check each item against `gh pr diff <number>` and the explanation of the last review. A "Scope" bullet that the approved plan gives to a later pull request is not a missing bullet. When an item applies, park the slice with `user_item`, name the item in `reason`, and leave the pull request open.
-5. **Deploy.** With `ci.workflow`, read the CI push runs of the [deploy state](#deploy-state), and wait for each one that is not completed. Only with `deploy.workflow`, also read the deploy runs, and wait for each run that is not completed. When the newest deploy run failed and the run has no `--hammer`, merge nothing, and write a `pause` with `deploy_failed`. With `--hammer` and production not current, apply [Guard for migrations](#guard-for-migrations).
-6. **Base.** Read the tip of the base from GitHub, fetch that commit, and check that it is an ancestor of the head:
+3. **User items.** The pull request has none of the items of the section `merge.user_items` of `rules.file` on the base branch. Check each item against `gh pr diff <number>` and the explanation of the last review. A "Scope" bullet that the approved plan gives to a later pull request is not a missing bullet. When an item applies, park the slice with `user_item`, name the item in `reason`, and leave the pull request open.
+4. **Deploy.** With `ci.workflow`, read the CI push runs of the [deploy state](#deploy-state), and wait for each one that is not completed. Only with `deploy.workflow`, also read the deploy runs, and wait for each run that is not completed. When the newest deploy run failed and the run has no `--hammer`, merge nothing, and write a `pause` with `deploy_failed`. With `--hammer` and production not current, apply [Guard for migrations](#guard-for-migrations).
+5. **Base.** Read the tip of the base from GitHub, fetch that commit, and check that it is an ancestor of the head:
 
    ```bash
    tip=$(gh api --hostname <host> "repos/<repo>/git/ref/heads/<base.branch>" --jq .object.sha) && [ -n "$tip" ] || exit 1
@@ -68,17 +65,12 @@ Each path to a merge, and each `REBASE` message for a merge, goes through the wh
    ```
 
    Exit 0 passes. Exit 1 of the last line means that the tip moved. Go to [Rebase](#rebase) with `<tip>`. Each other failure merges nothing, and writes a `pause` with `github_unreadable`.
-7. **Checks.** `gh pr checks <number>` on `approved_sha`:
+6. **Checks.** `gh pr checks <number>` on `approved_sha`:
    - Exit 0 passes.
    - The output "no checks reported" passes only when the config has no `ci.workflow`. With `ci.workflow`, it is a failed check.
-   - A pending check: wait with `gh pr checks <number> --watch` as [Turns](SKILL.md#turns) waits for a command, then start again at point 1.
+   - A pending check: wait with `gh pr checks <number> --watch` as [Turns](SKILL.md#turns) waits for a command, then run the merge gate again.
    - Each other non-zero exit is a failed check. Send the `CHECKS` message and write `owner: sub_session`. The fix gives a new head and a new round.
-8. **Merge.** Write `merge <number> at <approved_sha>` in `next`. Then run `gh pr merge <number> --repo <host>/<repo> --<merge.method> --match-head-commit <approved_sha>`. The command has no `--auto`. `--match-head-commit` takes the SHA of 40 characters, and GitHub merges only when the head is that SHA.
-
-After the merge:
-
-9. **Confirm.** `gh pr view <number> --json state,mergeCommit,autoMergeRequest`. The merge happened only when the state is `MERGED` and `mergeCommit` has a SHA. Write `merged: true` and that `merge_sha`, with `owner: orchestrator` and the wait of point 10 in `next`. In each other case, when `autoMergeRequest` is not null, run `gh pr merge <number> --disable-auto`, and then park the slice with `needs_user` and the state.
-10. **Waits.** With `ci.workflow`, follow [After each merge](#after-each-merge). Step 6 sends the `NEXT` message only after these waits passed, also for a merge of this run that Resume finds.
+7. **Merge.** Write `merge <number> at <approved_sha>` in `next`. Then run `gh pr merge <number> --repo <host>/<repo> --<merge.method> --match-head-commit <approved_sha>`. The command has no `--auto`. `--match-head-commit` takes the SHA of 40 characters, and GitHub merges only when the head is that SHA. Then run [After the merge](#after-the-merge).
 
 The plugin deletes no branch. The repository setting "Automatically delete head branches" (`delete_branch_on_merge`) deletes the branch of a pull request that GitHub merged. Preflight reads it and names it in its message.
 
@@ -86,13 +78,18 @@ Each merge with `deploy.workflow` deploys. The start of a run is the request of 
 
 ## Rebase
 
-Only merge point 6 starts a rebase.
+Only the **Base** point of the [merge gate](#merge-gate) starts a rebase.
 
 1. In the worktree, `<old base>` is `git merge-base <tip> <approved_sha>`. The pull request has merge commits when `git rev-list --merges <old base>..<approved_sha>` prints a line. Write `base_sha` (`<old base>`), the `next` "send REBASE", and a new turn out prefix to the ledger, as [Turns](SKILL.md#turns), point 1, says. Send the `REBASE` message of [session-brief.md](session-brief.md) with `<approved_sha>`. Use the merge form when the pull request has merge commits, else the rebase form. Then write the `next` "compare the ranges after the pr_open report" and `owner: sub_session`.
-2. A `pr_open` report of a pull request with `base_sha` comes back here, not to a review round. `<new base>` is `git merge-base <base.remote>/<base.branch> <new head>` after a fetch. The shortcut applies only when neither `<base_sha>..<approved_sha>` nor `<new base>..<new head>` has a merge commit, because `git range-diff` leaves out merge commits. With the shortcut, run `git range-diff <base_sha>..<approved_sha> <new base>..<new head>` in the worktree. When each patch is the same (each line of the output has `=`), read `gh pr checks <number>` on the new head with the rules of merge point 7. Exit 0 passes. The output "no checks reported" passes only when the config has no `ci.workflow`. While a check is pending, wait with `gh pr checks <number> --watch` as [Turns](SKILL.md#turns) waits for a command, then run this point again from its start. When the checks pass, write the new head to `approved_sha`, set `base_sha` to null, and start the gate at point 1. Each other result is a failed check, and a failed check is one of the other cases. In each other case, set `base_sha` to null and start a new round at point 1 of [review.md](review.md).
+2. A `pr_open` report of a pull request with `base_sha` comes back here, not to a review round. `<new base>` is `git merge-base <base.remote>/<base.branch> <new head>` after a fetch. The shortcut applies only when neither `<base_sha>..<approved_sha>` nor `<new base>..<new head>` has a merge commit, because `git range-diff` leaves out merge commits. With the shortcut, run `git range-diff <base_sha>..<approved_sha> <new base>..<new head>` in the worktree. When each patch is the same (each line of the output has `=`), check the new head by the **Checks** point of the [merge gate](#merge-gate). A pending check waits as that point says, and then this point runs again from its start. When the checks pass, write the new head to `approved_sha`, set `base_sha` to null, and run the merge gate. A failed check sends no `CHECKS` message here. It is one of the other cases. In each other case, set `base_sha` to null and start a new round at point 1 of [review.md](review.md).
 3. A `blocked` report after a `REBASE` message with a `DROPPED:` line parks the slice with `needs_user`, when the head on GitHub and the head of the worktree are both `<approved_sha>`. Put the line and the `range-diff` output of the report in `reason`. Another round on that head would get the same rebase. Each other `blocked` report after a `REBASE` message, for example a push that GitHub rejected because the branch has a commit that the worktree has not, sets `base_sha` to null and starts a new round at point 1 of [review.md](review.md).
 
-## After each merge
+## After the merge
+
+Run this procedure for each merged pull request of a slice, also for a merge by the user. A repeat is safe, because it reads the state again.
+
+1. **Confirm.** `gh pr view <number> --json state,baseRefName,mergeCommit,autoMergeRequest`. The merge happened only when the state is `MERGED` and `mergeCommit` has a SHA. Then, when `baseRefName` is not `base.branch`, park the slice with `needs_user` and the base in `reason`. Else write `merged: true` and that `merge_sha`, with `owner: orchestrator` and "After the merge" in `next`. When the merge did not happen and `autoMergeRequest` is not null, run `gh pr merge <number> --disable-auto`. Then park the slice with `needs_user` and the state.
+2. **Waits.** With `ci.workflow`, wait for the runs of the merge as the rest of this section says. When they pass, or without `ci.workflow`, continue with [step 6](SKILL.md#6-finish-the-pull-request), also for a slice that is parked. Step 6 sends the `NEXT` message only after these waits passed.
 
 **The `ci.workflow` run of the merge** is the push run of `gh run list --workflow "<ci.workflow>" --commit <merge_sha> --event push`.
 
@@ -128,9 +125,9 @@ Without `deploy.workflow`, only the first row applies, and a passed `ci.workflow
 
 `deploy.guard` of the config. While production is not current, production runs a release that is several merges old. A deploy that fails after its migrations ran moves the schema and keeps the old code.
 
-At merge point 5, read each file of `gh pr diff <number> --name-only` under a path of `deploy.guard.paths`. Park the slice with `deploy_behind` and leave the pull request open when a file does one of the things in `deploy.guard.rules`. `git show <production commit>:<deploy.guard.schema_file>` is the schema on production. When `deploy.guard` is set, a changed file matches `deploy.guard.paths`, and there is no production commit, the schema on production is unknown. Then park the slice with `needs_user` before the rules of `deploy.guard.rules`, leave the pull request open, and write in `reason` that no deploy run passed, so the guard has no schema to compare.
+At the **Deploy** point of the [merge gate](#merge-gate), read each file of `gh pr diff <number> --name-only` under a path of `deploy.guard.paths`. Park the slice with `deploy_behind` and leave the pull request open when a file does one of the things in `deploy.guard.rules`. `git show <production commit>:<deploy.guard.schema_file>` is the schema on production. When `deploy.guard` is set, a changed file matches `deploy.guard.paths`, and there is no production commit, the schema on production is unknown. Then park the slice with `needs_user` before the rules of `deploy.guard.rules`, leave the pull request open, and write in `reason` that no deploy run passed, so the guard has no schema to compare.
 
-Each slice that needs the parked slice stays `waiting`. Each other slice continues. On a later turn, a slice with `deploy_behind` goes through the [merge gate](#merge-gate) from point 1 when production is current. The park holds nothing that another run waits for.
+Each slice that needs the parked slice stays `waiting`. Each other slice continues. On a later turn, a slice with `deploy_behind` runs the [merge gate](#merge-gate) when production is current. The park holds nothing that another run waits for.
 
 ## Final report
 

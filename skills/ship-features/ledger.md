@@ -78,8 +78,8 @@ A stop can come at each point of a turn, for example when an agent has no credit
 | `reviewing` | A `pr_open` report is read, and the ledger has no verdict for the head | `orchestrator` | Resume, point 3, on the review of `out_prefix`, then "Resume of a review" of [review.md](review.md) |
 | `reviewing` | The ledger has the verdict of the head, and the comment or the review message did not go out | `orchestrator` | Review point 7 |
 | `reviewing`, `building` | `next` names a merge or a rerun of [deploy.md](deploy.md#actions-on-github) | `orchestrator` | Resume, point 2. Its outcome goes to point 5 or point 10 |
-| `reviewing` | `approved_sha` equals the head | `orchestrator` | Resume, point 10. The merge gate runs again from point 1. No second review of this head starts |
-| `reviewing` | `next` is "send REBASE" | `orchestrator` | Resume, point 3, on the out prefix of `next`. `not_started` goes through the merge gate from point 1, which sends a new `REBASE` only when the tip still moved |
+| `reviewing` | `approved_sha` equals the head | `orchestrator` | Resume, point 10, runs the merge gate again. No second review of this head starts |
+| `reviewing` | `next` is "send REBASE" | `orchestrator` | Resume, point 3, on the out prefix of `next`. `not_started` runs the merge gate, which sends a new `REBASE` only when the tip still moved |
 | `building`, `reviewing` | A pull request is merged, and the result of its runs or the `NEXT` message is open | `orchestrator` | Resume, point 5, then the action of `next` |
 | `parked` | The user owes a decision | null | Park reasons |
 | `waiting` | Nobody owes an action | null | Resume, point 8 |
@@ -95,8 +95,8 @@ A `pause` stops the whole run. The user owes the fix, and the slice of the pause
 | `review_failed` | Two review runs in a row failed for another cause, the preparation of point 2 gave the same exit 2 times in a row, or the reviewer loaded only a part of `rules.file` | Review point 1 |
 | `reviewer_mismatch` | A review ran with another model or another effort than `models.reviewer` | Review point 1 |
 | `session_model_mismatch` | A turn ran with another model or another effort than `models.sub_session` | The probe of the sub session again, then the turn |
-| `deploy_failed` | Merge point 5 of [deploy.md](deploy.md) found that the newest deploy run of the base failed, and the run has no `--hammer` | Merge gate point 1. The user fixes the deploy or calls the run again with `--hammer` |
-| `github_unreadable` | A GitHub read of the deploy check or the merge gate of [deploy.md](deploy.md) failed or gave nothing, or merge point 6 could not fetch the tip of the base | Merge gate point 1 |
+| `deploy_failed` | The **Deploy** point of the [merge gate](deploy.md#merge-gate) found that the newest deploy run of the base failed, and the run has no `--hammer` | The merge gate. The user fixes the deploy or calls the run again with `--hammer` |
+| `github_unreadable` | A GitHub read of the deploy check or the merge gate of [deploy.md](deploy.md) failed or gave nothing, or its **Base** point could not fetch the tip of the base | The merge gate |
 
 ## Park reasons
 
@@ -108,7 +108,7 @@ A parked slice starts again when the user names it in the arguments or answers i
 | `no_report` | Two turns in a row ended without a new report, or a turn ended `dead` after its `CONTINUE` message | Send `CONTINUE` |
 | `plan_rounds` | The third round of changes on one gate still failed | Set `plan_rounds` to 0 and send the answer of the user with the failed checks |
 | `review_cap` | Round `review.max_rounds` after `cap_base` did not approve the pull request | Set `cap_base` to `round` and `sent_back` to 0, and go to review point 1. `round` and `try` keep their values, so no out prefix is used again |
-| `deploy_behind` | The run has `--hammer`, production is not current, and the pull request has a file that the guard of [deploy.md](deploy.md) holds back | No name is necessary. The slice goes through the merge gate from point 1 when production is current |
-| `user_item` | The reviewer approved the head, and the pull request has an item of `merge.user_items` | The user merges the pull request, and Resume, point 5, reads the merge |
+| `deploy_behind` | The run has `--hammer`, production is not current, and the pull request has a file that the guard of [deploy.md](deploy.md) holds back | No name is necessary. The slice runs the merge gate when production is current |
+| `user_item` | The reviewer approved the head, and the pull request has an item of `merge.user_items` | The user merges the pull request. Resume, point 5, runs [After the merge](deploy.md#after-the-merge) |
 | `disputed_finding` | The reviewer gave a finding again after the orchestrator found it false | Send the decision of the user to the sub session. The next `pr_open` report starts a round |
 | `pr_closed` | Someone closed the pull request without a merge | Set the status `building` and send `CONTINUE`. The sub session opens a new pull request from its branch |
