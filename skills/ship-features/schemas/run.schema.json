@@ -129,7 +129,8 @@
       "type": [
         "string",
         "null"
-      ]
+      ],
+      "pattern": "^/"
     },
     "hammer": {
       "type": "boolean"
@@ -371,7 +372,8 @@
             "type": [
               "string",
               "null"
-            ]
+            ],
+            "pattern": "^/"
           },
           "turn": {
             "type": "integer",

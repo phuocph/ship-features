@@ -25,7 +25,7 @@ git -C "$repo" update-ref refs/remotes/upstream/release "$base"
 fence=$(printf '\140\140\140')
 block() {
   sed -n "/$1/,/$2/p" "$root/skills/ship-features/SKILL.md" | sed -n "/^ *${fence}bash\$/,/^ *${fence}\$/p" | grep -v "$fence" |
-    sed -e 's/^ *//' -e "s|<main checkout>|$repo|g" -e "s|<probe>|../wt/r1.probe-1|g" -e 's|<base.remote>/<base.branch>|upstream/release|g' -e 's/<run id>/r1/g' -e 's/<k>/1/g' -e "s|<probe_path>|../wt/r1.probe-1|g" > "$tmp/block.sh"
+    sed -e 's/^ *//' -e "s|<main checkout>|$repo|g" -e "s|<probe>|$repo/../wt/r1.probe-1|g" -e 's|<base.remote>/<base.branch>|upstream/release|g' -e 's/<run id>/r1/g' -e 's/<k>/1/g' -e "s|<probe_path>|$repo/../wt/r1.probe-1|g" > "$tmp/block.sh"
   (cd "$repo" && sh -e "$tmp/block.sh" > /dev/null 2>&1)
 }
 block '^1\. \*\*Worktree\.\*\*' '^2\. \*\*Reviewer\.\*\*' || fail "the probe commands failed: $(cat "$tmp/block.sh")"

@@ -19,3 +19,5 @@ commit-to-absolute	$.config.spec.commit_to: '/abs/specs' does not match	.config.
 state-dir-absolute	$.config.state_dir: '/work/tmp/ship-features' does not match	.config.state_dir = "/work/tmp/ship-features"
 without-probe-launch	$: 'probe_launch' is a required property	del(.probe_launch)
 without-probe-path	$: 'probe_path' is a required property	del(.probe_path)
+probe-path-relative	$.probe_path: 'repo.worktrees/r.probe-1' does not match	.probe_path = "repo.worktrees/r.probe-1"
+worktree-relative	$.slices['order-export'].worktree: '../shop.worktrees/r-order-export' does not match	.slices["order-export"].worktree = "../shop.worktrees/r-order-export"

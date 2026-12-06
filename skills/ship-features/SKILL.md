@@ -118,7 +118,7 @@ Done when `run.json` is valid by [run.schema.json](schemas/run.schema.json), eac
 
 ### Probes
 
-`<k>` is the `probe` counter of the ledger after you added 1 to it and wrote the ledger. `<probe>` is the path `<worktree_dir>/<run id>.probe-<k>`. Run each command of this section in the main checkout, so a relative path starts there. A probe has no branch. A slice id has no dot, so a probe never has the path `<worktree_dir>/<run id>-<slice id>` of a slice. Each probe after a Resume or a changed flag gets a new `<k>`, so it never meets the files of an old probe.
+`<k>` is the `probe` counter of the ledger after you added 1 to it and wrote the ledger. `<probe>` is the absolute path `<main checkout>/<worktree_dir>/<run id>.probe-<k>`. A probe has no branch. A slice id has no dot, so a probe never has the path `<main checkout>/<worktree_dir>/<run id>-<slice id>` of a slice. Each probe after a Resume or a changed flag gets a new `<k>`, so it never meets the files of an old probe.
 
 1. **Worktree.** The base must not have the file `ship-features-probe-<run id>.txt`. The add and the commit run with `-c core.hooksPath=/dev/null`, so no Git hook of the repository runs. When the add fails, the probe fails:
 
@@ -153,7 +153,7 @@ A failed probe stops the run before a slice starts. The message names the role, 
 **Parallel cap.** Take each `queued` slice in `order` while fewer than `limits.parallel` slices of this ledger are in flight. No other run changes the count. A restart of a parked slice, or a move of Resume, point 5, that gives a slice the status `planning`, `building` or `reviewing` waits for the cap too. Until then, the slice keeps its status with that action in `next`, and it goes before each `queued` slice when a place is free.
 
 1. Write `owner: orchestrator` and the `next` "Step 2: start the sub session" to the ledger.
-2. Create the worktree: `git worktree add --no-track -b <branch> "<worktree_dir>/<run id>-<slice id>" <base.remote>/<base.branch>`. The branch has no upstream, so a plain `git push` has no destination. Git creates a branch only when it does not exist, so this fails when another run took the branch. Then park the slice with `needs_user` and name the branch. When the path exists from an earlier start of this run, use it. Write the path to `worktree`.
+2. Create the worktree: `git -C "<main checkout>" worktree add --no-track -b <branch> "<main checkout>/<worktree_dir>/<run id>-<slice id>" <base.remote>/<base.branch>`. The branch has no upstream, so a plain `git push` has no destination. Git creates a branch only when it does not exist, so this fails when another run took the branch. Then park the slice with `needs_user` and name the branch. When the path exists from an earlier start of this run, use it. Write that absolute path to `worktree`. Each command takes it as it is.
 3. `check sub <worktree>/<rules.file> <sub_session.flags.<agent> ...>` of the main adapter passes. A failure parks the slice with `needs_user`, with `problem` and `fix` of the check.
 4. Run `start` with the brief as [Turns](#turns) says. Write the status `planning` and `owner: sub_session`.
 
