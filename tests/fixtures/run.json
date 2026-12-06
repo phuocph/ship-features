@@ -172,6 +172,7 @@
       "out_started": 1796552520,
       "stall_notice": null,
       "report_seen": 3,
+      "no_report_turns": 1,
       "wanted_changes": [],
       "gates_passed": [
         "plan"
@@ -224,6 +225,7 @@
       "out_started": null,
       "stall_notice": null,
       "report_seen": 0,
+      "no_report_turns": 0,
       "wanted_changes": [],
       "gates_passed": [],
       "plan_approved": false,

@@ -565,6 +565,7 @@
           "out_started",
           "stall_notice",
           "report_seen",
+          "no_report_turns",
           "wanted_changes",
           "gates_passed",
           "plan_approved",
