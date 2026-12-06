@@ -123,6 +123,10 @@ for verb in start send review; do
     [ "$(jq -r .limit "$q.result.json")" = "$want" ] || fail "$verb $c limit is not $want"
   done
 done
+q="$run_dir/slice-one/stop-fail"
+: > "$q.stop"
+SHIP_FEATURES_FAKE_CASE=fail sh "$fake" start "$wt" "$tmp/message.md" m e "$q" > "$tmp/out"
+expect $? 1 "$tmp/out" "" "a failed turn with a stop file and no signal"
 
 mkdir -p "$tmp/slow"
 printf '#!/bin/sh\nsleep 2\nexec %s "$@"\n' "$(command -v ps)" > "$tmp/slow/ps"
@@ -215,6 +219,7 @@ cat > "$STUB_STDIN"
 printf '%s\n' "$@" > "$STUB_STDIN.args"
 printf '{"type":"system","subtype":"init","session_id":"s-1","model":"m-1","cwd":"%s"}\n' "$(pwd -P)"
 printf '{"type":"thread.started","thread_id":"t-1"}\n'
+if [ -n "${STUB_LIMIT:-}" ]; then printf '{"type":"result","subtype":"error_during_execution","is_error":true,"errors":["%s"]}\n' "$STUB_LIMIT"; exit 1; fi
 printf '{"type":"result","is_error":false,"result":"ok","structured_output":{"verdict":"incorrect","explanation":"e","findings":[{"title":"[P1] t","body":"b","priority":1,"file":"a.txt","start_line":3,"end_line":4}]}}\n'
 if [ -n "${STUB_BREAK:-}" ]; then rm -f "$STUB_BREAK"; mkdir "$STUB_BREAK"; exit 1; fi
 SH
@@ -230,25 +235,34 @@ mkdir -p "$sessions"
 printf '%s\n' '{"type":"session_meta","payload":{"id":"t-2","parent_thread_id":"t-1"}}' \
   '{"payload":{"type":"thread_settings_applied","thread_settings":{"model":"gpt-b","reasoning_effort":"low"}}}' > "$sessions/rollout-y-t-2.jsonl"
 stubbed() { env CODEX_HOME="$tmp/codex-home" CLAUDE_CONFIG_DIR="$tmp/claude-home" SHIP_FEATURES_CODEX="$stub" SHIP_FEATURES_CLAUDE="$stub" "$@"; }
-printf '%s\n' -p --output-format stream-json --verbose --session-id > "$tmp/claude-start.want"
-printf '%s\n' -p --output-format stream-json --verbose --resume s-1 > "$tmp/claude-send.want"
-printf '%s\n' exec --json -C "$wt" -c project_doc_max_bytes=65536 - > "$tmp/codex-start.want"
-printf '%s\n' exec resume --json -c project_doc_max_bytes=65536 s-1 - > "$tmp/codex-send.want"
+schema_text=$(cat "$skill/schemas/review.schema.json")
+tools='Read,Grep,Glob,Bash(git diff:*),Bash(git log:*),Bash(git show:*),Bash(git merge-base:*),Bash(git status:*)'
+printf '%s\n' -p --output-format stream-json --verbose --session-id UUID --model m-x --effort e-x --permission-mode acceptEdits > "$tmp/claude-start.want"
+printf '%s\n' -p --output-format stream-json --verbose --resume s-1 --model m-x --effort e-x --permission-mode acceptEdits > "$tmp/claude-send.want"
+printf '%s\n' -p --output-format stream-json --verbose --session-id UUID --model m-x --effort e-x --json-schema "$schema_text" --permission-mode dontAsk --allowedTools "$tools" > "$tmp/claude-review.want"
+printf '%s\n' exec --json -C "$wt" -c project_doc_max_bytes=65536 -m m-x -c 'model_reasoning_effort="e-x"' -c 'sandbox_mode="workspace-write"' - > "$tmp/codex-start.want"
+printf '%s\n' exec resume --json -c project_doc_max_bytes=65536 -m m-x -c 'model_reasoning_effort="e-x"' -c 'sandbox_mode="workspace-write"' t-1 - > "$tmp/codex-send.want"
+printf '%s\n' exec review --base origin/main -c project_doc_max_bytes=65536 --json -m m-x -c 'model_reasoning_effort="e-x"' -c 'sandbox_mode="read-only"' > "$tmp/codex-review.want"
+args_ok() { sed '6s/^[0-9a-f-]\{36\}$/UUID/' "$tmp/$1.in.args" | cmp -s - "$tmp/$1.want" || fail "$1 arguments: $(cat "$tmp/$1.in.args")"; }
 for agent in claude codex; do
+  case $agent in claude) set -- --permission-mode acceptEdits ;; codex) set -- -c 'sandbox_mode="workspace-write"' ;; esac
   q="$run_dir/slice-cli/$agent-1"
-  stubbed STUB_STDIN="$tmp/$agent-start.in" sh "$skill/adapters/$agent.sh" start "$wt" tmp/prompt.md default default "$q" > "$tmp/out" || fail "$agent start: $(cat "$tmp/out")"
+  stubbed STUB_STDIN="$tmp/$agent-start.in" sh "$skill/adapters/$agent.sh" start "$wt" tmp/prompt.md m-x e-x "$q" "$@" > "$tmp/out" || fail "$agent start: $(cat "$tmp/out")"
   one_json "$tmp/out" "$agent start"
   files_ok "$q" "$agent start"
   cmp -s "$tmp/$agent-start.in" tmp/prompt.md || fail "$agent start did not give the agent the prompt file"
   [ "$(jq -r 'select(.cwd) | .cwd' "$q.events.jsonl")" = "$wt" ] || fail "$agent did not run in the worktree"
-  head -n "$(wc -l < "$tmp/$agent-start.want")" "$tmp/$agent-start.in.args" | cmp -s - "$tmp/$agent-start.want" || fail "$agent start arguments: $(cat "$tmp/$agent-start.in.args")"
+  args_ok "$agent-start"
+  sid=$(jq -r .session_id "$q.session.json")
   q2="$run_dir/slice-cli/$agent-2"
-  stubbed STUB_STDIN="$tmp/$agent-send.in" sh "$skill/adapters/$agent.sh" send s-1 "$wt" "$tmp/message.md" "$q2" > "$tmp/out" || fail "$agent send: $(cat "$tmp/out")"
+  stubbed STUB_STDIN="$tmp/$agent-send.in" sh "$skill/adapters/$agent.sh" send "$sid" "$wt" "$tmp/message.md" "$q2" "$@" > "$tmp/out" || fail "$agent send: $(cat "$tmp/out")"
   cmp -s "$tmp/$agent-send.in" "$tmp/message.md" || fail "$agent send did not give the agent the message file"
-  cmp -s "$tmp/$agent-send.in.args" "$tmp/$agent-send.want" || fail "$agent send did not resume the session: $(cat "$tmp/$agent-send.in.args")"
+  args_ok "$agent-send"
   q3="$run_dir/slice-cli/$agent-review"
-  stubbed STUB_STDIN="$tmp/$agent-review.in" sh "$skill/adapters/$agent.sh" review "$wt" origin/main default default "$q3" AGENTS.md '## Review guidelines' > "$tmp/out" || fail "$agent review: $(cat "$tmp/out")"
+  stubbed STUB_STDIN="$tmp/$agent-review.in" sh "$skill/adapters/$agent.sh" review "$wt" origin/main m-x e-x "$q3" AGENTS.md '## Review guidelines' > "$tmp/out" || fail "$agent review: $(cat "$tmp/out")"
   files_ok "$q3" "$agent review"
+  args_ok "$agent-review"
+  if [ "$agent" = claude ]; then cmp -s "$tmp/$agent-review.in" "$q3.prompt"; else [ ! -s "$tmp/$agent-review.in" ]; fi || fail "$agent review input"
   jq -e '.verdict == "incorrect" and .findings[0].file == "a.txt" and .findings[0].start_line == 3 and .findings[0].end_line == 4' "$q3.review.json" > /dev/null || fail "$agent review result: $(cat "$q3.review.json")"
   q4="$run_dir/slice-cli/$agent-break"
   stubbed STUB_STDIN="$tmp/$agent-break.in" STUB_BREAK="$q4.errors" sh "$skill/adapters/$agent.sh" send s-1 "$wt" "$tmp/message.md" "$q4" > "$tmp/out"
@@ -262,6 +276,10 @@ q5="$run_dir/slice-cli/codex-review-2"
 stubbed STUB_STDIN="$tmp/codex-review-2.in" sh "$skill/adapters/codex.sh" review "$wt" origin/main default default "$q5" AGENTS.md h > "$tmp/out" 2> /dev/null
 expect $? 70 "$tmp/out" "" "codex review with an unreadable session record"
 rmdir "$sessions/rollout-z-t-3.jsonl"
+q6="$run_dir/slice-cli/claude-limit"
+stubbed STUB_STDIN="$tmp/claude-limit.in" STUB_LIMIT='You have hit your session limit, resets 3pm' sh "$skill/adapters/claude.sh" send s-1 "$wt" "$tmp/message.md" "$q6" > "$tmp/out"
+expect $? 1 "$tmp/out" "" "claude with a limit in the errors of its result"
+jq -e '.limit == true' "$q6.result.json" > /dev/null || fail "claude limit in the errors array: $(cat "$q6.errors")"
 
 check() {
   want=$1 agent=$2
@@ -279,6 +297,9 @@ check 1 claude sub AGENTS.md
 check 1 claude sub AGENTS.md --permission-mode ""
 check 1 claude sub AGENTS.md --permission-mode bogus
 check 1 claude sub AGENTS.md --append-system-prompt "Use --permission-mode acceptEdits"
+check 1 claude sub AGENTS.md -- --dangerously-skip-permissions
+check 1 claude sub AGENTS.md -- --permission-mode acceptEdits
+check 1 claude subb AGENTS.md --permission-mode acceptEdits
 check 0 claude review AGENTS.md
 check 0 codex sub AGENTS.md -c 'sandbox_mode="workspace-write"' -c 'approval_policy="never"'
 check 0 codex sub AGENTS.md --dangerously-bypass-approvals-and-sandbox
@@ -290,6 +311,10 @@ check 1 codex sub AGENTS.md -c 'sandbox_mode="read-only"' -c 'approval_policy="b
 check 1 codex sub AGENTS.md -s workspace-write -c 'approval_policy="never"'
 check 1 codex sub AGENTS.md --sandbox=workspace-write -c 'approval_policy="never"'
 check 1 codex sub AGENTS.md -m 'x sandbox_mode=danger-full-access' -c 'approval_policy="never"'
+check 1 codex sub AGENTS.md -- --dangerously-bypass-approvals-and-sandbox
+check 1 codex sub AGENTS.md -c 'sandbox_mode="workspace-write"' -- -c 'approval_policy="never"'
+check 1 codex subb AGENTS.md --dangerously-bypass-approvals-and-sandbox
+check 1 fake subb AGENTS.md
 check 0 codex review AGENTS.md
 mkdir -p docs && cp AGENTS.md docs/AGENTS.md
 check 1 codex review docs/AGENTS.md

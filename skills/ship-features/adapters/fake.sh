@@ -1,8 +1,6 @@
 #!/bin/sh
 set -u
 
-usage='usage: fake.sh check <role> <rules file> [flags] | self | start <worktree> <prompt file> <model> <effort> <out prefix> [flags] | send <session id> <worktree> <message file> <out prefix> [flags] | review <worktree> <base ref> <model> <effort> <out prefix> <rules file> <rules heading> [flags] | stop <out prefix>'
-
 here=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd) || exit 70
 . "$here/lib.sh"
 
@@ -24,10 +22,7 @@ fake_review() {
 
 turn() {
   verb=$1 session=$2 worktree=$3 input=$4 prefix=$5 model=$6 effort=$7
-  sf_begin "$prefix"
-  sf_clear_session_env
-  [ -d "$worktree" ] || sf_fail_early "$prefix" fake "$verb" "worktree $worktree does not exist" "$session" "$model" "$effort"
-  [ -f "$input" ] || sf_fail_early "$prefix" fake "$verb" "input file $input does not exist" "$session" "$model" "$effort"
+  sf_turn_begin fake
   sf_run "$prefix" "$input" "$worktree" sh "$here/fake.sh" agent
   status=$?
   [ "$status" -eq 0 ] || sf_note "$prefix" "$(sed 's/^/agent: /' "$prefix.log"; echo "fake agent exited with status $status")"
@@ -42,10 +37,8 @@ turn() {
   sf_finish "$prefix" "$status" fake "$verb"
 }
 
-[ $# -ge 1 ] || sf_usage "$usage"
-verb=$1
-shift
-
+verb=${1:-}
+[ $# -eq 0 ] || shift
 case $verb in
   agent)
     [ "$case_name" = deaf ] && trap '' TERM
@@ -62,20 +55,16 @@ case $verb in
     case $file in ''|*/*|.*) ;; *) echo ok > "$file" ;; esac
     ;;
   check)
-    [ $# -ge 2 ] || sf_usage "$usage"
-    [ "$case_name" = fail ] && sf_check_fail fake "$1" "The fake adapter is set to fail." "Unset SHIP_FEATURES_FAKE_CASE."
-    [ -f "$2" ] || sf_check_fail fake "$1" "The rules file $2 does not exist." "Set rules.file in .ship-features.yml."
-    sf_check_pass fake "$1" "fake adapter"
+    sf_check_begin fake "$@"
+    [ "$case_name" = fail ] && sf_check_fail fake "${role:?}" "The fake adapter is set to fail." "Unset SHIP_FEATURES_FAKE_CASE."
+    sf_check_pass fake "$role" "fake adapter"
     ;;
   self)
-    if [ -z "${SHIP_FEATURES_FAKE_SELF:-}" ]; then
-      jq -nc '{agent: "fake", session_id: null, model: null, effort: null, problem: "SHIP_FEATURES_FAKE_SELF is not set."}'
-      exit 1
-    fi
+    [ -n "${SHIP_FEATURES_FAKE_SELF:-}" ] || sf_self_fail fake "SHIP_FEATURES_FAKE_SELF is not set."
     jq -nc --arg s "$SHIP_FEATURES_FAKE_SELF" '{agent: "fake", session_id: $s, model: "fake-model", effort: "fake-effort", source: {session_id: "SHIP_FEATURES_FAKE_SELF", model: "fake adapter", effort: "fake adapter"}}'
     ;;
   review)
-    [ $# -ge 7 ] || sf_usage "$usage"
+    [ $# -ge 7 ] || sf_usage "${usage:?}"
     prefix=$(sf_abs "$5")
     sf_begin "$prefix"
     if ! sf_put "$prefix.prompt" "$(printf 'Review HEAD against %s with %s of %s.' "$2" "$7" "$6")"; then

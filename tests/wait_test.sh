@@ -112,6 +112,23 @@ touch -t 202001010000 "$p.pid"
 echo line >> "$p.log"
 sh "$wait_sh" "$p" "$old" 1 1 > "$tmp/out"
 expect $? 1 "$tmp/out" timeout "an out file of a prefix with brackets changed"
+p="$tmp/run/t10"
+printf '%s\n' "$live_line" > "$p.pid"
+echo line > "$p.log"
+find "$tmp/run" -exec touch -t 202001010000 {} +
+echo '{}' > "$p.review.json"
+sh "$wait_sh" "$p" "$old" 1 1 > "$tmp/out"
+expect $? 1 "$tmp/out" timeout "a new out file with another suffix"
+
+sh -c 'sleep 2 & echo $! > "$1"; exec sleep 600' sh "$tmp/zombie" & parent=$!
+pids="$pids $parent"
+wait_for "$tmp/zombie"
+z=$(cat "$tmp/zombie")
+p="$tmp/run/t11"
+printf '%s %s %s\n' "$z" "$(start_of "$z")" "$dead_line" > "$p.pid"
+sleep 3
+sh "$wait_sh" "$p" "$now" 5 0 > "$tmp/out"
+expect $? 2 "$tmp/out" dead "an agent that ended and is not reaped"
 
 start=$(date +%s)
 sh "$wait_sh" "$tmp/run/never" "$start" 2 0 > "$tmp/out"

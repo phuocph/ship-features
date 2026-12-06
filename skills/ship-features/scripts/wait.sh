@@ -34,7 +34,7 @@ status() {
 }
 
 active() {
-  find "$prefix.log" "$prefix.events.jsonl" "$prefix.errors" "$prefix.pid" -prune -mmin "-$stall" 2> /dev/null | grep -q . && return 0
+  find "$prefix".* -prune -mmin "-$stall" 2> /dev/null | grep -q . && return 0
   [ -n "$worktree" ] && find "$worktree" -mmin "-$stall" 2> /dev/null | head -n 1 | grep -q .
 }
 

@@ -108,7 +108,7 @@ The first review of the pull request found more races of the files: a release or
 
 ## Mutation checks (version 2)
 
-Each row is one change to a scratch copy of `wait.sh` or of an adapter. W rows run `tests/wait_test.sh`. A and R rows run `tests/adapter_contract_test.sh`, except R1 to R5, which run `tests/wait_test.sh`. The R rows are the fixes of review round 1. Each of the 64 mutations makes its test fail on macOS, and R25 in `ubuntu:26.04`. The last column names the first case that fails.
+Each row is one change to a scratch copy of `wait.sh` or of an adapter. W rows run `tests/wait_test.sh`. A and R rows run `tests/adapter_contract_test.sh`, except R1 to R5, R26 and R27, which run `tests/wait_test.sh`. R1 to R25 are the fixes of review round 1, and R26 to R47 the fixes of round 2. Each of the 86 mutations makes its test fail on macOS, except R25, which fails in `ubuntu:26.04`. R26 and R27 fail on both. The last column names the first case that fails.
 
 | # | File | Mutation | First failing case |
 |---|---|---|---|
@@ -141,7 +141,7 @@ Each row is one change to a scratch copy of `wait.sh` or of an adapter. W rows r
 | A12 | `lib.sh` | A failed result write keeps the exit | a failed write of result.json |
 | A13 | `lib.sh` | A failed exit write keeps the exit | a failed write of exit |
 | A14 | `fake.sh` | Fake ignores the file of the prompt | the agent did not write the file that the prompt names |
-| A15 | `fake.sh` | The child keeps the parent session | child sees the session variables of the parent |
+| A15 | `lib.sh` | The child keeps the parent session | child sees the session variables of the parent |
 | A16 | `claude.sh` | Claude check sub takes any mode | claude check sub AGENTS.md --model haiku |
 | A17 | `codex.sh` | Codex check sub needs no approval policy | codex check sub AGENTS.md -c sandbox_mode="workspace-write" |
 | A18 | `codex.sh` | Codex check review takes any rules file | codex check review docs/AGENTS.md |
@@ -176,6 +176,28 @@ Each row is one change to a scratch copy of `wait.sh` or of an adapter. W rows r
 | R23 | `codex.sh` | Codex send starts a new session | codex send did not resume the session |
 | R24 | `codex.sh` | Codex start names no worktree | codex start arguments |
 | R25 | `lib.sh` | `sf_begin` uses the special builtin `:` | a failed write of log (Ubuntu 26.04 only) |
+| R26 | `wait.sh` | Wait counts only four suffixes | a new out file with another suffix |
+| R27 | `lib.sh` | A zombie counts as alive | an agent that ended and is not reaped |
+| R28 | `lib.sh` | Any stop file relabels a failure | a failed turn with a stop file and no signal |
+| R29 | `lib.sh` | Stop writes no signal marker | a killed turn has exit 137, 143 expected |
+| R30 | `claude.sh` | Claude reads options after `--` | claude check sub AGENTS.md -- --dangerously-skip-permissions |
+| R31 | `codex.sh` | Codex reads options after `--` | codex check sub AGENTS.md -- --dangerously-bypass-approvals-and-sandbox |
+| R32 | `lib.sh` | Any check role passes | claude check subb AGENTS.md --permission-mode acceptEdits |
+| R33 | `claude.sh` | Claude drops the errors array | claude limit in the errors array |
+| R34 | `lib.sh` | A session limit is not a limit | claude limit in the errors array |
+| R35 | `claude.sh` | Claude drops the model | claude-start arguments |
+| R36 | `claude.sh` | Claude drops the effort | claude-start arguments |
+| R37 | `codex.sh` | Codex start and send drop the model | codex-start arguments |
+| R38 | `codex.sh` | Codex start and send drop the effort | codex-start arguments |
+| R39 | `claude.sh` | Claude drops the flags | claude-start arguments |
+| R40 | `codex.sh` | Codex start and send drop the flags | codex-start arguments |
+| R41 | `claude.sh` | Claude review has no schema | claude-review arguments |
+| R42 | `codex.sh` | Codex review is a plain exec | codex-review arguments |
+| R43 | `codex.sh` | Codex review drops the model | codex-review arguments |
+| R44 | `lib.sh` | Send drops the flags | claude-send arguments |
+| R45 | `lib.sh` | Start drops the flags | claude-start arguments |
+| R46 | `claude.sh` | Claude review drops its default flags | claude-review arguments |
+| R47 | `codex.sh` | Codex review is not read-only | codex-review arguments |
 
 Notes:
 
@@ -183,6 +205,7 @@ Notes:
 - W14 fails at "a turn younger than the stall minutes", because the later limit lets that turn reach its stall minutes.
 - R25 passes on macOS, because `sh` of macOS does not exit when the redirect of `:` fails. dash exits there, so the adapter printed no result.
 - R14 and R15 use a `ps` that sleeps 2 seconds, so the adapter writes the pid file late.
+- R35 to R47 fail at the exact argument lists of the stub CLI, which the test builds with a model, an effort and flags that are not the defaults.
 
 ## Real calls
 

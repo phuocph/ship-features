@@ -2,6 +2,7 @@
 
 unset CDPATH
 sf_failed=''
+usage=${usage:-"usage: ${0##*/} check <role> <rules file> [flags] | self | start <worktree> <prompt file> <model> <effort> <out prefix> [flags] | send <session id> <worktree> <message file> <out prefix> [flags] | review <worktree> <base ref> <model> <effort> <out prefix> <rules file> <rules heading> [flags] | stop <out prefix>"}
 
 sf_usage() {
   jq -nc --arg u "$1" '{result: "error", problem: $u}'
@@ -32,7 +33,7 @@ sf_uuid() {
 }
 
 sf_start_of() {
-  _st=$(ps -o lstart= -p "$1" 2> /dev/null | tr -s ' ' '_' | sed 's/^_//; s/_$//')
+  _st=$(ps -o stat= -o lstart= -p "$1" 2> /dev/null | grep -v '^ *Z' | tr -s ' ' '_' | sed 's/^_//; s/_$//; s/^[^_]*_//')
   printf '%s' "${_st:--}"
 }
 
@@ -67,6 +68,13 @@ sf_begin() {
   done
 }
 
+sf_turn_begin() {
+  sf_begin "$prefix"
+  sf_clear_session_env
+  [ -d "$worktree" ] || sf_fail_early "$prefix" "$1" "${verb:?}" "worktree $worktree does not exist" "$session" "$model" "$effort"
+  [ -f "${input:?}" ] || [ -c "$input" ] || sf_fail_early "$prefix" "$1" "$verb" "input file $input does not exist" "$session" "$model" "$effort"
+}
+
 sf_run() {
   _prefix=$1
   _input=$2
@@ -90,12 +98,12 @@ sf_run() {
   fi
   wait "$_child"
   _status=$?
-  [ "$_status" -ne 0 ] && [ -e "$_prefix.stop" ] && _status=143
+  [ "$_status" -ne 0 ] && [ -s "$_prefix.stop" ] && _status=143
   return "$_status"
 }
 
 sf_limit() {
-  if grep -E -i -q 'usage limit|usage_limit|rate limit|rate_limit|hit your limit|limit reached|limit will reset|try again at|quota|status:? 429' "$1.errors" "$1.log" 2> /dev/null; then echo true; else echo false; fi
+  if grep -E -i -q 'usage limit|usage_limit|rate limit|rate_limit|session limit|weekly limit|hit your limit|limit reached|limit will reset|try again at|quota|status:? 429' "$1.errors" "$1.log" 2> /dev/null; then echo true; else echo false; fi
 }
 
 sf_session_json() {
@@ -155,29 +163,34 @@ sf_fail_early() {
 sf_stop() {
   _prefix=$1
   _grace=${SHIP_FEATURES_STOP_GRACE:-30}
+  _say() { jq -nc --arg r "$1" --arg p "$_prefix" --arg m "${2:-}" '{result: $r, out_prefix: $p} + (if $m == "" then {} else {problem: $m} end)'; }
   mkdir -p "$(dirname "$_prefix")" 2> /dev/null
-  { printf '' > "$_prefix.stop"; } 2> /dev/null || { jq -nc --arg p "$_prefix" '{result: "error", out_prefix: $p, problem: "cannot write the stop file"}'; return 70; }
+  { printf '' > "$_prefix.stop"; } 2> /dev/null || { _say error "cannot write the stop file"; return 70; }
   _i=0
   while [ ! -s "$_prefix.pid" ] && [ ! -e "$_prefix.exit" ] && [ "$_i" -lt 120 ]; do sleep 1; _i=$((_i + 1)); done
-  if [ ! -s "$_prefix.pid" ] && [ ! -e "$_prefix.exit" ]; then
-    jq -nc --arg p "$_prefix" '{result: "absent", out_prefix: $p, problem: "No pid file after 120 seconds."}'
-    return 1
-  fi
+  [ -s "$_prefix.pid" ] || [ -e "$_prefix.exit" ] || { _say absent "No pid file after 120 seconds."; return 1; }
   _pid='' _start=''
   [ -s "$_prefix.pid" ] && read -r _pid _start _rest < "$_prefix.pid"
-  if ! sf_alive "$_pid" "$_start"; then
-    jq -nc --arg p "$_prefix" '{result: "ended", out_prefix: $p}'
-    return 0
-  fi
-  kill "$_pid" 2> /dev/null
+  sf_alive "$_pid" "$_start" || { _say ended; return 0; }
+  { printf 'TERM\n' > "$_prefix.stop"; } 2> /dev/null
+  kill "$_pid" 2> /dev/null || { printf '' > "$_prefix.stop"; } 2> /dev/null
   _i=0
   while sf_alive "$_pid" "$_start" && [ "$_i" -lt "$_grace" ]; do sleep 1; _i=$((_i + 1)); done
   sf_alive "$_pid" "$_start" && kill -9 "$_pid" 2> /dev/null && sleep 1
-  if sf_alive "$_pid" "$_start"; then
-    jq -nc --arg p "$_prefix" '{result: "error", out_prefix: $p, problem: "The agent still runs after KILL."}'
-    return 70
-  fi
-  jq -nc --arg p "$_prefix" '{result: "stopped", out_prefix: $p}'
+  sf_alive "$_pid" "$_start" && { _say error "The agent still runs after KILL."; return 70; }
+  _say stopped
+}
+
+sf_check_begin() {
+  [ $# -ge 3 ] || sf_usage "$usage"
+  role=$2 rules=$3
+  case $role in sub|review) ;; *) sf_check_fail "$1" "$role" "The role $role is not sub or review." "Run check with the role sub or review." ;; esac
+  [ -f "$rules" ] || sf_check_fail "$1" "$role" "The rules file $rules does not exist." "Set rules.file to a file at the root of the worktree."
+}
+
+sf_self_fail() {
+  jq -nc --arg a "$1" --arg p "$2" '{agent: $a, session_id: null, model: null, effort: null, problem: $p}'
+  exit 1
 }
 
 sf_check_fail() {
@@ -191,22 +204,22 @@ sf_check_pass() {
 }
 
 sf_main() {
-  _verb=$1
-  shift
+  _verb=${1:-}
+  [ $# -eq 0 ] || shift
   case $_verb in
     start)
-      [ $# -ge 5 ] || sf_usage "${usage:?}"
+      [ $# -ge 5 ] || sf_usage "$usage"
       _wt=$(sf_abs "$1") _in=$(sf_abs "$2") _model=$3 _effort=$4 _prefix=$(sf_abs "$5")
       shift 5
       turn start "$(sf_uuid)" "$_wt" "$_in" "$_prefix" "$_model" "$_effort" "$@"
       ;;
     send)
-      [ $# -ge 4 ] || sf_usage "${usage:?}"
+      [ $# -ge 4 ] || sf_usage "$usage"
       _session=$1 _wt=$(sf_abs "$2") _in=$(sf_abs "$3") _prefix=$(sf_abs "$4")
       shift 4
       turn send "$_session" "$_wt" "$_in" "$_prefix" "$(sf_requested "$_prefix" "$_session" model)" "$(sf_requested "$_prefix" "$_session" effort)" "$@"
       ;;
-    stop) [ $# -eq 1 ] || sf_usage "${usage:?}"; sf_stop "$(sf_abs "$1")" ;;
-    *) sf_usage "${usage:?}" ;;
+    stop) [ $# -eq 1 ] || sf_usage "$usage"; sf_stop "$(sf_abs "$1")" ;;
+    *) sf_usage "$usage" ;;
   esac
 }

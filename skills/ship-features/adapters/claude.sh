@@ -1,8 +1,6 @@
 #!/bin/sh
 set -u
 
-usage='usage: claude.sh check <role> <rules file> [flags] | self | start <worktree> <prompt file> <model> <effort> <out prefix> [flags] | send <session id> <worktree> <message file> <out prefix> [flags] | review <worktree> <base ref> <model> <effort> <out prefix> <rules file> <rules heading> [flags] | stop <out prefix>'
-
 here=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd) || exit 70
 . "$here/lib.sh"
 
@@ -17,7 +15,7 @@ transcript_value() {
 }
 
 collect_errors() {
-  sf_note "$1" "$(jq -rR 'fromjson? | select(.type == "result" and .is_error == true) | (.result // .subtype // "error result")' "$1.events.jsonl" 2> /dev/null | grep -v '^$')"
+  sf_note "$1" "$(jq -rR 'fromjson? | select(.type == "result" and .is_error == true) | . as $r | [(.result // empty), ((.errors // [])[] | if type == "string" then . else .message // tojson end)] | if length > 0 then .[] else $r.subtype // "error result" end' "$1.events.jsonl" 2> /dev/null | grep -v '^$')"
   if [ "$2" -ne 0 ]; then
     sf_note "$1" "$(grep -v '^$' "$1.log")"
     grep -q . "$1.errors" 2> /dev/null || sf_note "$1" "claude exited with status $2"
@@ -42,11 +40,8 @@ write_session() {
 turn() {
   verb=$1 session=$2 worktree=$3 input=$4 prefix=$5 model=$6 effort=$7
   shift 7
-  sf_begin "$prefix"
-  sf_clear_session_env
+  sf_turn_begin claude
   command -v "$claude_bin" > /dev/null || sf_fail_early "$prefix" claude "$verb" "claude CLI not found" "$session" "$model" "$effort"
-  [ -d "$worktree" ] || sf_fail_early "$prefix" claude "$verb" "worktree $worktree does not exist" "$session" "$model" "$effort"
-  [ -f "$input" ] || sf_fail_early "$prefix" claude "$verb" "input file $input does not exist" "$session" "$model" "$effort"
   sf_is_default "$effort" || set -- --effort "$effort" "$@"
   sf_is_default "$model" || set -- --model "$model" "$@"
   if [ "$verb" = send ]; then set -- --resume "$session" "$@"; else set -- --session-id "$session" "$@"; fi
@@ -63,20 +58,17 @@ turn() {
   sf_finish "$prefix" "$status" claude "$verb"
 }
 
-[ $# -ge 1 ] || sf_usage "$usage"
-verb=$1
-shift
-
+verb=${1:-}
+[ $# -eq 0 ] || shift
 case $verb in
   check)
-    [ $# -ge 2 ] || sf_usage "$usage"
-    role=$1
-    rules=$2
+    sf_check_begin claude "$@"
     shift 2
-    command -v "$claude_bin" > /dev/null || sf_check_fail claude "$role" "The claude CLI is not on PATH." "Install Claude Code, or set SHIP_FEATURES_CLAUDE to its path."
+    command -v "$claude_bin" > /dev/null || sf_check_fail claude "${role:?}" "The claude CLI is not on PATH." "Install Claude Code, or set SHIP_FEATURES_CLAUDE to its path."
     if [ "$role" = sub ]; then
       mode='' prev=''
       for a in "$@"; do
+        [ "$a" = -- ] && break
         [ "$prev" = --permission-mode ] && mode=$a
         case $a in --permission-mode=*) mode=${a#*=} ;; --dangerously-skip-permissions) mode=bypassPermissions ;; esac
         prev=$a
@@ -86,7 +78,6 @@ case $verb in
         *) sf_check_fail claude sub "The flags of the sub session set no valid permission mode." "Add --permission-mode <mode> or --dangerously-skip-permissions to sub_session.flags.claude." ;;
       esac
     fi
-    [ -f "$rules" ] || sf_check_fail claude "$role" "The rules file $rules does not exist." "Set rules.file to a file at the root of the worktree."
     if [ -z "${ANTHROPIC_API_KEY:-}" ]; then
       auth=$("$claude_bin" auth status 2> /dev/null)
       [ "$(printf '%s' "$auth" | jq -r '.loggedIn // false' 2> /dev/null)" = true ] || sf_check_fail claude "$role" "The claude CLI is not signed in: claude auth status has loggedIn false." "Run: claude auth login"
@@ -95,10 +86,7 @@ case $verb in
     sf_check_pass claude "$role" "$("$claude_bin" --version 2> /dev/null | head -n 1)"
     ;;
   self)
-    if [ "${CLAUDECODE:-}" != 1 ] || [ -z "${CLAUDE_CODE_SESSION_ID:-}" ]; then
-      jq -nc '{agent: "claude", session_id: null, model: null, effort: null, problem: "CLAUDECODE or CLAUDE_CODE_SESSION_ID is not set."}'
-      exit 1
-    fi
+    { [ "${CLAUDECODE:-}" = 1 ] && [ -n "${CLAUDE_CODE_SESSION_ID:-}" ]; } || sf_self_fail claude "CLAUDECODE or CLAUDE_CODE_SESSION_ID is not set."
     model=$(transcript_value "$CLAUDE_CODE_SESSION_ID" model)
     effort=${CLAUDE_EFFORT:-}
     effort_source=CLAUDE_EFFORT
@@ -108,7 +96,7 @@ case $verb in
       {agent: "claude", session_id: $s, model: ($m | n), effort: ($e | n), source: {session_id: "CLAUDE_CODE_SESSION_ID", model: (if $m == "" then null else "transcript" end), effort: (if $e == "" then null else $es end)}}'
     ;;
   review)
-    [ $# -ge 7 ] || sf_usage "$usage"
+    [ $# -ge 7 ] || sf_usage "${usage:?}"
     worktree=$(sf_abs "$1") base=$2 model=$3 effort=$4 prefix=$(sf_abs "$5") rules=$6 heading=$7
     shift 7
     [ $# -eq 0 ] && set -- --permission-mode dontAsk --allowedTools 'Read,Grep,Glob,Bash(git diff:*),Bash(git log:*),Bash(git show:*),Bash(git merge-base:*),Bash(git status:*)'
