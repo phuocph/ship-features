@@ -125,6 +125,13 @@
         }
       ]
     },
+    "probe_path": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "pattern": "^/"
+    },
     "action": {
       "type": "integer",
       "minimum": 0
@@ -666,6 +673,7 @@
     "pause",
     "probe",
     "probe_launch",
+    "probe_path",
     "action",
     "hammer",
     "config",
