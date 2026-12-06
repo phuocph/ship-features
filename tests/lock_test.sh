@@ -15,7 +15,7 @@ while [ "$i" -lt 50 ]; do
   sh "$lock" acquire "$sd" merge run-b > "$tmp/b.out" & pb=$!
   wait "$pa"; sa=$?
   wait "$pb"; sb=$?
-  [ $((sa + sb)) -eq 1 ] || fail "round $i: exit statuses $sa and $sb, one 0 expected"
+  [ $((sa + sb)) -eq 1 ] || fail "round $i: exit statuses $sa and $sb, one 0 expected. run-a printed $(cat "$tmp/a.out"). run-b printed $(cat "$tmp/b.out")"
   if [ "$sa" -eq 0 ]; then winner=run-a; else winner=run-b; fi
   [ "$(jq -r .run_id "$sd/locks/merge/owner.json")" = "$winner" ] || fail "round $i: owner.json names another run"
   rm -rf "$sd/locks/merge"
