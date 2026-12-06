@@ -6,30 +6,24 @@ Step 6 of [ship-features](SKILL.md) with merge on. Without `ci.workflow`, a merg
 
 ## Merge
 
-1. **Lock.** `sh <skill>/scripts/lock.sh acquire <state_dir> merge <run id>`. On exit 1, keep `approved_sha`, write the owner of the lock to `next`, and go on with other slices. Try again at the start of each later turn.
-2. **Head.** The head of the pull request equals `approved_sha`. A different head: release the lock and start a new round of [review.md](review.md).
+1. **Lock.** `sh <skill>/scripts/lock.sh acquire <state_dir> merge <run id> <session id>`. On exit 1, keep `approved_sha`, write the owner of the lock to `next`, and go on with other slices. Try again at the start of each later turn. Exit 3 means another session took the run over. Stop.
+2. **Pull request.** Under the lock, run `gh pr view <number> --json state,baseRefName,headRefOid`. Go on only when the state is `OPEN`, `baseRefName` is `base.branch` and `headRefOid` equals `approved_sha`. A different head: release the lock and start a new round of [review.md](review.md). A different base or state: release the lock and park the slice with `needs_user`, with the base and the state in `reason`. Run this point again after each wait of point 4.
 3. **Rebase.** Run `git fetch <base.remote> <base.branch>`. Compare `git merge-base <approved_sha> <base>` with `git rev-parse <base>`. When they differ, the tip moved:
-   - Write `base_sha` (the old merge base) to the pull request in the ledger, send the `REBASE` message, release the lock, write `owner: sub_session`, and wait for the `pr_open` report.
-   - Then run `git range-diff <old base>..<approved_sha> <new base>..<new head>` in the worktree. When each patch is the same (each line of the output has `=`) and `gh pr checks <number>` passes, write the new head to `approved_sha` without a review round, and start again at point 1. In each other case, start a new round of [review.md](review.md).
-4. **Checks.** `gh pr checks <number>` exits 0 on the head. While a check is pending, wait for `gh pr checks <number> --watch` as [Turns](SKILL.md#turns) waits for a command, and keep the lock. A failed check: send the `CHECKS` message, release the lock, and write `owner: sub_session`. The fix gives a new head and a new round.
+   - Write `base_sha` (the old merge base) to the pull request in the ledger, and "Merge point 3: compare the ranges after the pr_open report" to `next`. Then send the `REBASE` message, release the lock, write `owner: sub_session`, and wait for the `pr_open` report.
+   - A `pr_open` report of a pull request with `base_sha` comes back to this point, not to a review round. Run `git range-diff <base_sha>..<approved_sha> <new base>..<new head>` in the worktree. When each patch is the same (each line of the output has `=`) and `gh pr checks <number>` passes, write the new head to `approved_sha` without a review round, set `base_sha` to null, and start again at point 1. In each other case, set `base_sha` to null and start a new round of [review.md](review.md).
+4. **Checks.** `gh pr checks <number>` exits 0 on the head. While a check is pending, wait for `gh pr checks <number> --watch` as [Turns](SKILL.md#turns) waits for a command, keep the lock, then run point 2 again. A failed check: send the `CHECKS` message, release the lock, and write `owner: sub_session`. The fix gives a new head and a new round.
 5. **User items.** The pull request has none of the items of the section `merge.user_items` of `rules.file` on the base branch. Check each item against `gh pr diff <number>` and the explanation of the last review. A "Scope" bullet that the approved plan gives to a later pull request is not a missing bullet. When an item applies, park the slice with `user_item`, name the item in `reason`, release the lock, and leave the pull request open.
 6. **Guard.** With `--hammer` and `behind` true, apply [Guard for migrations](#guard-for-migrations).
-7. **Merge.**
-
-   ```bash
-   gh pr merge <number> --<merge.method> --match-head-commit <approved_sha>
-   gh api -X DELETE "repos/{owner}/{repo}/git/refs/heads/<branch>"
-   ```
-
-   The second command runs only with `merge.delete_branch`. `--match-head-commit` takes the SHA of 40 characters. The worktree keeps its local branch.
-8. Write `merged: true` and the `merge_sha` of `gh pr view <number> --json mergeCommit`, with `owner: orchestrator` and the wait in `next`.
-9. **Waits.** Without `ci.workflow`, release the lock now. In each other case, follow [After each merge](#after-each-merge). Release the lock after the result of `deploy.workflow` is in `deploy.json`, or after the `ci.workflow` result when the config has no `deploy.workflow`.
+7. **Merge.** `gh pr merge <number> --<merge.method> --match-head-commit <approved_sha>`. `--match-head-commit` takes the SHA of 40 characters.
+8. **Confirm.** Run `gh pr view <number> --json state,mergeCommit`. The merge happened only when the state is `MERGED` and `mergeCommit` has a SHA. Write `merged: true` and that `merge_sha`, with `owner: orchestrator` and the wait in `next`. In each other case, for example a merge queue, delete nothing, release the lock, and park the slice with `needs_user` and the state.
+9. **Branch.** Only with `merge.delete_branch` and after point 8 confirmed the merge, run `gh api -X DELETE "repos/{owner}/{repo}/git/refs/heads/<branch>"`. The worktree keeps its local branch.
+10. **Waits.** Without `ci.workflow`, release the lock now. With `ci.workflow` and without `deploy.workflow`, wait only for the `ci.workflow` run of the merge as [After each merge](#after-each-merge) says, then release the lock. With `deploy.workflow`, follow [After each merge](#after-each-merge), and release the lock after the result of the deploy is in the deploy record.
 
 Each merge with `deploy.workflow` deploys. The start of a run with merge on is the request of the user to merge and deploy each approved pull request.
 
 ## Deploy record
 
-`<state_dir>/deploy.json` is the deploy record of the clone. Only the run that holds the merge lock writes it. Each other run reads it.
+`<git common dir>/ship-features/deploy.json` is the deploy record of the clone, next to the refs of [Coordination](ledger.md#coordination). Only the run that holds the merge lock writes it, and it reads the record again under the lock before it writes. Each other run only reads it. A dry run writes nothing.
 
 ```json
 {
@@ -61,29 +55,24 @@ Each merge with `deploy.workflow` deploys. The start of a run with merge on is t
 
 ## Deployed commit
 
-`deployed_sha` is the commit that the newest `deploy.workflow` run on `base.branch` that passed checked out:
+`deployed_sha` is the commit that the newest `deploy.workflow` run on `base.branch` that passed deployed. List the runs:
 
 ```bash
-gh run list --workflow "<deploy.workflow>" --branch <base.branch> --status success --limit 1 --json databaseId,event,headSha,createdAt --jq '.[0]'
-gh run list --workflow "<ci.workflow>" --branch <base.branch> --event push --status success --limit 30 --json headSha,updatedAt --jq '[.[] | select(.updatedAt <= "<createdAt of the deploy run>")] | first | .headSha'
+gh run list --workflow "<deploy.workflow>" --branch <base.branch> --limit 20 --json databaseId,event,headSha,status,conclusion,createdAt,url
+gh run list --workflow "<ci.workflow>" --branch <base.branch> --event push --limit 50 --json databaseId,headSha,status,conclusion,updatedAt,url
 ```
 
-A `workflow_run` run deploys the head of the `ci.workflow` run that started it, and its own `headSha` is the tip at that time, which can be a later commit. So `deployed_sha` is the output of the second command. A `workflow_dispatch` run deploys its own `headSha`.
+A `workflow_dispatch` run deploys its own `headSha`. A `workflow_run` run deploys the head of the `ci.workflow` run that started it, and its own `headSha` is the tip at that time, which can be a later commit. Each `ci.workflow` run that ends starts one `workflow_run` deploy run, also a `skipped` one. **Trigger rule.** The trigger of a `workflow_run` deploy run D is sure only when exactly one `ci.workflow` run ended between the start of the deploy run before D and the start of D. That `ci.workflow` run is the trigger. In each other case, for example after a rerun, the trigger is unknown, and the run uses no SHA of it.
 
-The tip can have a `ci.workflow` run or a `deploy.workflow` run that has not ended, for example after a merge by the user. Wait for these runs first, with the limits of [After each merge](#after-each-merge). Then run `git fetch <base.remote> <base.branch>`. `behind` is true when `deployed_sha` differs from `git rev-parse <base>`.
+The tip can have a `ci.workflow` run or a `deploy.workflow` run that has not ended, for example after a merge by the user. Wait for these runs first, with the limits of [After each merge](#after-each-merge). Then run `git fetch <base.remote> <base.branch>`. `behind` is true when `deployed_sha` differs from `git rev-parse <base>`, and when the trigger of the newest passed deploy is unknown.
 
-**Deploy check of preflight and Resume.** Write `deployed_sha` and `behind`. When `behind` is false, write the id of that deploy run to `cleared_by` of each failure that has none. With `behind` true and without `--hammer`, the run merges nothing onto a production that is behind: stop, and name the last failed run of the tip. With `--hammer`, add a failure record only when none has its `workflow_run_id`, and continue.
+**Deploy check of preflight and Resume.** Take the merge lock as [Merge](#merge), point 1, says, and wait for it before the first merge. Under the lock, read the record and the runs again, write `deployed_sha` and `behind`, and release the lock. When `behind` is false, write the id of that deploy run to `cleared_by` of each failure that has none. With `behind` true and without `--hammer`, the run merges nothing onto a production that is behind: stop, and name the last failed run of the tip, or the deploy run with an unknown trigger. With `--hammer`, add a failure record only when none has its `workflow_run_id`, and continue. A dry run reads the record and the runs, and writes nothing.
 
 ## After each merge
 
-Find the runs of the merge:
+Find the runs of the merge with the two commands of [Deployed commit](#deployed-commit). The `ci.workflow` run of the merge is the run with `headSha` equal to `merge_sha`. The deploy run of the merge is the first `workflow_run` deploy run whose trigger by the trigger rule is that `ci.workflow` run. A deploy run with an unknown trigger is not the deploy of the merge, and it changes no field of the record. A `skipped` run is not a deploy and not a failed deploy. When no deploy run of the merge starts within `deploy.start_limit_minutes`, the deploy failed with the kind `not_started`. For a `cancelled` deploy run of the merge, take a newer deploy run with the same trigger when one starts within that limit. Else the `cancelled` run is a failed deploy with the kind `failed`.
 
-```bash
-gh run list --workflow "<ci.workflow>" --branch <base.branch> --commit <merge_sha> --json databaseId,status,conclusion,updatedAt,url
-gh run list --workflow "<deploy.workflow>" --branch <base.branch> --event workflow_run --limit 20 --json databaseId,headSha,status,conclusion,createdAt,url --jq '[.[] | select(.createdAt >= "<updatedAt of the ci run>" and .conclusion != "skipped")] | last'
-```
-
-The deploy run of a merge is the oldest `deploy.workflow` run that starts after the `ci.workflow` run of the merge SHA ends. The second command prints it, or `null` before it starts. A `ci.workflow` run that fails can also start a deploy run with the conclusion `skipped`. A `skipped` run is not a deploy and not a failed deploy. For a `cancelled` run, take the newest deploy run when one started after it. When no newer run starts within `deploy.start_limit_minutes`, the `cancelled` run is a failed deploy with the kind `failed`.
+Without `deploy.workflow`, only the first row of the table applies. A passed `ci.workflow` run ends the wait, and the record does not change.
 
 Wait for each run with this loop, as [Turns](SKILL.md#turns) waits for a command. It writes a line to the run directory every 30 seconds, so the watchdog sees the wait:
 

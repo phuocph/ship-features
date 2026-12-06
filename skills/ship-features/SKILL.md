@@ -29,11 +29,12 @@ The skill has no model id and no effort level. A role without a flag uses the de
 
 - **Main checkout.** The first `worktree` line of `git worktree list --porcelain`. Each path of the config is relative to it.
 - **State directory.** `state_dir` in the main checkout. Git ignores it. [ledger.md](ledger.md) has its layout, the ledger schema, the status values, the owner of each stop point, the pause reasons and the park reasons.
-- **Run.** `<state_dir>/runs/<run id>/`. The run id is `<YYYYMMDD-HHMM>-<4 random hex characters>`. The ledger is `run.json` in it. You are its only writer. Read the ledgers of other runs and write none of them.
+- **Run.** `<state_dir>/runs/<run id>/`. The run id is `<YYYYMMDD-HHMM>-<4 random hex characters>`. `sh <skill>/scripts/run.sh claim <state_dir> <run id> <session id>` takes the id and makes the directory only when no run of the clone has the id. On `taken`, make a new id. The ledger is `run.json` in it. Write it only with `run.sh write`. Read the ledgers of other runs and write none of them.
+- **Coordination.** Leases, locks and slots are git refs of the clone, at one place that no flag and no config key moves. [ledger.md](ledger.md#coordination) has the rules. `<session id>` in each call of `run.sh`, `lock.sh` and `slot.sh` is the session id of `self`. Exit 3 means that another session took the run over. Stop each action on the run.
 - **Brief.** `slice-<id>/brief.md` in the run directory, the first prompt of the sub session. [session-brief.md](session-brief.md) has the template and the later messages.
 - **Report.** `<state_dir>/report.md` in the worktree of the sub session. The sub session writes it at the end of each turn.
 
-**Which run is mine.** At the start of each turn, run `self` of your adapter and read the ledger whose `orchestrator_session` is that session id. A call with `--run <id>` takes that run over: write the new session id to `orchestrator_session`. A call without a slice, without `--run` and without a ledger of this session lists the open runs (each ledger with `ended_at` null, with its slices and their status) and stops.
+**Which run is mine.** At the start of each turn, run `self` of your adapter and read the ledger whose `orchestrator_session` is that session id. A call with `--run <id>` takes that run over with `run.sh takeover <state_dir> <id> <session id>`, then writes the new session id to `orchestrator_session`. On `busy`, call it again after the ledger write ends. A call without a slice, without `--run` and without a ledger of this session lists the open runs with `run.sh list <state_dir>`, with the slices of each one and their status, and stops.
 
 The ledger and git hold the state. A compaction drops your memory, so read the ledger at the start of each turn and continue from `owner` and `next` of each slice. Before each action of your own, write `owner: orchestrator` and the action in `next`, with its step and point. After a message or a review went out, write the owner that waits for it. Write the ledger after each change of state, before the action that follows.
 
@@ -43,29 +44,29 @@ Work without a stop. Preflight is the only step that asks the user. End a turn o
 
 This is how each step runs a turn of a sub session or a review. Each verb is in [adapters/README.md](adapters/README.md).
 
-1. Write `owner: orchestrator` and the action to the ledger. The out prefix is `<run directory>/slice-<id>/turn-<k>` for a turn and `<run directory>/slice-<id>/review-pr<n>-r<k>` for a review.
+1. Write `owner: orchestrator`, the action, `turn` and `out_prefix` to the ledger. The out prefix is `<run directory>/slice-<id>/turn-<k>` for a turn and `<out>` of [review.md](review.md) for a review. Each call needs a new out prefix. The adapter refuses a used one with exit 75.
 2. Start the verb as a detached process, with the flags of the config as the last arguments:
 
    ```bash
    nohup sh <skill>/adapters/<agent>.sh start <worktree> <brief> <model> <effort> <out prefix> <flags ...> > /dev/null 2>&1 &
    ```
 
-   Write `turn`, `out_prefix` and the owner that waits (`sub_session` for a turn) to the ledger.
-3. Wait for `<out prefix>.exit`. When your agent can run a command in the background and continue you when it exits, run one `sh <skill>/scripts/wait.sh <out prefix>.exit 86400` that way for each turn and review in flight. In each other case, run `wait.sh <out prefix>.exit <limit>` in the foreground, with a limit below the command time limit of your agent (1800 for Codex), and run it again until the result is `done`. With more than one turn in flight, use a limit of 300 and check each `.exit` after each call.
+   Write the owner that waits (`sub_session` for a turn) to the ledger.
+3. Wait for `<out prefix>.exit`. When your agent can run a command in the background and continue you when it exits, run one `sh <skill>/scripts/wait.sh <out prefix>.exit 86400` that way for each turn and review in flight. In each other case, run `wait.sh <out prefix>.exit <limit>` in the foreground, with a limit below the command time limit of your agent (1800 for Codex), and run it again until the result is `done`. With more than one turn in flight, use a limit of 300 and check each `.exit` after each call. The result `stopped` (exit 2) means that the adapter died before `.exit`. Handle it as a turn that stopped, as Resume, point 8, says.
 4. Read `<out prefix>.exit` and `<out prefix>.result.json`. Then read the report of the worktree (step 3) or the review files ([review.md](review.md)).
 
 - A turn has no time limit. The watchdog reports a turn whose heartbeat stops.
 - `send` refuses while a turn of the session runs. Wait for its `.exit` first.
 - A turn with a non-zero exit and `limit: true` writes a `pause` with `agent_quota`. Each other failed turn gets one `CONTINUE` message, then the park reason `no_report`.
-- After each turn, compare `model` and `effort` of `<out prefix>.session.json` with `models.sub_session`. A value that is not null and differs writes a `pause` with `session_model_mismatch`.
+- **Model check.** After each turn and each review, compare `model` and `effort` of `<out prefix>.session.json` with the role in `models`. A value matches when it equals the value of `models`. A null value matches only a null value of `models`. A difference after a turn writes a `pause` with `session_model_mismatch`. [review.md](review.md) says what a difference after a review does.
 
 ## 1. Preflight
 
-1. **Config.** Make the run id and the run directory. Read `.ship-features.yml` with `git show <remote>/<branch>:.ship-features.yml`, from `origin` and `main` until the file gives other values. `--config <file>` reads that file in its place, for a config that is not on the base branch yet. Fill each default of [config.md](config.md) and check each key and type. Stop on an unknown key or a wrong type, and name it.
+1. **Config.** Run `git fetch <remote> <branch>` first, with `origin` and `main` until the config gives other values, and again when the config names another base. Read `.ship-features.yml` with `git show <remote>/<branch>:.ship-features.yml` of that fetch, and use that fetched base for the rest of preflight. `--config <file>` reads that file in its place, for a config that is not on the base branch yet. Claim the run id as [State](#state) says. Fill each default of [config.md](config.md) and check each key and type. Stop on an unknown key or a wrong type, and name it.
 2. **Tools.** Stop and tell the user what is missing when one of these fails. With `--dry-run`, put each failure in the result and continue.
    - `git`, `gh` and `jq` exist. `git fetch <base.remote> <base.branch>` passes. `gh auth status` passes.
    - `git check-ignore -q <state_dir>` passes in the main checkout.
-   - The main agent is `--agent`, or the one adapter in `<skill>/adapters/` whose `self` exits 0. Write its `self` result to `models.orchestrator`.
+   - The main agent is `--agent`, or the one adapter in `<skill>/adapters/` whose `self` exits 0. Write `agent`, `model` and `effort` of its `self` result with `confirmed: false` to `models.orchestrator`, and its `session_id` to `orchestrator_session`.
    - Write `rules.file` from the base branch to `<run directory>/probe/<file name>`. `check sub <that file>` passes for the main adapter, and `check review <that file>` passes for the review adapter.
    - `rules.file` on the base branch has the heading `review.rules_heading`.
    - `sub_session.flags.<main agent>` has a value. The config has no default for it, because a headless sub session has nobody to answer a permission prompt.
@@ -89,11 +90,13 @@ Done when `run.json` is valid by [run.schema.json](schemas/run.schema.json), eac
 
 ### Probes
 
-1. `sh <skill>/scripts/probe-worktree.sh create <state_dir> <run id> <remote>/<branch>` in the main checkout. It prints the path.
-2. **Reviewer.** Run `review` of the review adapter in the probe worktree as [Turns](#turns) says, with the review model, the review effort, `rules.file`, `review.rules_heading` and `review.flags.<review agent>`. The out prefix is `<run directory>/probe/review`. The probe passes when the exit is 0, `review.json` exists, `.errors` is empty, and `session.json` has a model. When the requested effort is set, and the reported effort is not null and differs, the probe fails.
-3. **Sub session.** Write "Write the word ok to the file probe.txt and stop." to `<run directory>/probe/prompt.md`. Run `start` of the main adapter in the probe worktree with the feature model, the feature effort and `sub_session.flags.<agent>`. The out prefix is `<run directory>/probe/sub`. The probe passes when the exit is 0, `probe.txt` exists in the probe worktree, and `session.json` has a model.
+1. `sh <skill>/scripts/probe-worktree.sh create <state_dir> <run id> <remote>/<branch>` in the main checkout. It prints `path`, and `file`, a file that the base does not have.
+2. **Reviewer.** Run `review` of the review adapter in the probe worktree as [Turns](#turns) says, with the review model, the review effort, `rules.file`, `review.rules_heading` and `review.flags.<review agent>`. The out prefix is `<run directory>/probe/review`. The probe passes when the exit is 0, `review.json` exists, `.errors` is empty, and the probe check passes.
+3. **Sub session.** Write "Write the word ok to the file `<file>` and stop." to `<run directory>/probe/prompt.md`. Run `start` of the main adapter in the probe worktree with the feature model, the feature effort and `sub_session.flags.<agent>`. The out prefix is `<run directory>/probe/sub`. The probe passes when the exit is 0, `<file>` in the probe worktree has only the line `ok`, and the probe check passes.
+
+   **Probe check.** The reported model is not null. A requested model or effort that is set equals the reported value, when the reported value is not null.
 4. Write the reported `agent`, `model` and `effort` of each probe to `models.reviewer` and `models.sub_session`, with `confirmed: true`.
-5. `sh <skill>/scripts/probe-worktree.sh remove <path>`.
+5. `sh <skill>/scripts/probe-worktree.sh remove <state_dir> <path>`.
 
 A failed probe stops the run. The message names the role, the requested values, the reported values and the content of `.errors`. With `--dry-run`, the probes use `fake.sh`.
 
@@ -101,8 +104,8 @@ A failed probe stops the run. The message names the role, the requested values, 
 
 Take each `queued` slice in `order`. Start as many as you get slots.
 
-1. Write `owner: orchestrator` and the `next` "Step 2: start the sub session" to the ledger.
-2. `sh <skill>/scripts/slot.sh acquire <state_dir> <limits.slots> <run id> <slice id>`. On exit 1, the slice stays `queued`. Write the owners of the slots to `next` and take the next action that needs no slot. On exit 0, write the slot number to `slot`.
+1. Write `owner: orchestrator` and the `next` "Step 2: start the sub session" to the ledger. When `out_prefix` is set and its `.claim` exists, a start ran before. Wait for it as [Turns](#turns) says and start no second turn. `done` goes to step 3. `stopped` with a session id in `.pid` gets the `CONTINUE` message. Each other `stopped` runs `start` again with the next turn number.
+2. `sh <skill>/scripts/slot.sh acquire <state_dir> <limits.slots> <run id> <slice id> <session id>`. On exit 1, the slice stays `queued`. Write the owners of the slots to `next` and take the next action that needs no slot. On exit 0, write the slot number to `slot`.
 3. Before the first sub session of the run, start the watchdog and write its pid to `watchdog_pid`:
 
    ```bash
@@ -111,7 +114,7 @@ Take each `queued` slice in `order`. Start as many as you get slots.
 
    Each 5 minutes it looks for a file that changed in the run directory or in the worktree of a slice in flight. After 30 minutes without a change it writes `watchdog.log` and runs the notify command one time. It exits when the ledger has `ended_at`. Each heartbeat file is a change, so a running turn is not a stall.
 4. Create the worktree: `git worktree add <worktree_dir>/<run id>-<slice id> -b <branch> <base.remote>/<base.branch>`. When the path exists from a stopped turn, use it. Write the path to `worktree`.
-5. Run `start` with the brief as [Turns](#turns) says. Write the status `planning`, `turn: 1` and `owner: sub_session`.
+5. Run `start` with the brief as [Turns](#turns) says. Write the status `planning` and `owner: sub_session`.
 
 Done when the ledger has `slot`, `worktree`, `out_prefix`, the status `planning` and `owner: sub_session` for the slice, and each slot of the run has a slice.
 
@@ -142,7 +145,7 @@ Done when each gate that applies is in `gates_passed`, and the status is `buildi
 
 ## 5. Review
 
-A `pr_open` report starts the review loop of [review.md](review.md). A report whose `HEAD` equals `approved_sha` starts no round. Go to step 6.
+A `pr_open` report starts the review loop of [review.md](review.md). A report whose `HEAD` equals `approved_sha` starts no round. Go to step 6. A report of a pull request with `base_sha` goes to merge point 3 of [deploy.md](deploy.md).
 
 Done when `approved_sha` equals the head of the pull request on GitHub, each finding that does not block is in the pull request body, or the slice is parked with its reason.
 
@@ -158,7 +161,7 @@ Done when the slice has the status `approved`, `merged` or `parked`, and the led
 
 ## 7. Continue or stop
 
-Go to step 2 while a slice is `queued` and a slot is free. At the start of each turn, handle each slice whose turn or review has ended, in the order of the ledger. A parked slice does not stop the run. Each slice that needs a parked slice stays `waiting`.
+Go to step 2 while a slice is `queued` and a slot is free. At the start of each turn, handle each slice whose turn or review has ended, in the order of the ledger. A parked slice does not stop the run. Each park and each other end of a slice releases its slot, and each restart takes one, as [ledger.md](ledger.md#status-values) says. Each slice that needs a parked slice stays `waiting`.
 
 Stop and write the final report when one of these is true:
 
@@ -185,7 +188,7 @@ Done when each requested slice has a row, each pull request of the ledger has it
 
 `--dry-run` shows what a run does. It starts no sub session, runs no real review and merges nothing. Do step 1 with these changes:
 
-- Point 2. Put each failed check in the result and continue.
+- Point 2. Put each failed check in the result and continue. Run `slot.sh sweep <state_dir> --check` and `lock.sh status`, break no lock, and write no deploy record. The result names each slot and lock that a run would remove.
 - Point 6. Print the message and continue. Each question for the user gets the proposed answer and the source `pending`.
 - Point 7. The probes use `fake.sh` in place of both adapters.
 - Point 8. Write the ledger to `dry-run.json` in the run directory, with `dry_run: true` and `ended_at` set. Write no brief.
@@ -198,20 +201,20 @@ Done when `dry-run.json` is valid by the schema, has one entry for each requeste
 
 A call for a run with a ledger continues it. When an agent has no credit left, the run stops in the middle of a turn. The ledger and git keep the state, and the sub session keeps its work in its worktree.
 
-1. Set `ended_at` to null and write your session id to `orchestrator_session`. When no process has the pid of `watchdog_pid`, start the watchdog. Run `slot.sh sweep` and `lock.sh status <state_dir> merge`, and break a stale lock.
+1. Take the run over as [Which run is mine](#state) says. Set `ended_at` to null. When no process has the pid of `watchdog_pid`, start the watchdog. Run `slot.sh sweep` and `lock.sh status <state_dir> merge`, and break a stale lock.
 2. Bring the ledger up to date with GitHub. Read only the pull requests with `merged: false` and without `closed: true`: `gh pr view <number> --json state,headRefOid,mergeCommit`.
    - **Merged.** Write `merged` and `merge_sha`. After the last pull request of the plan, the slice gets the status `merged`, also when it was `parked` or `approved`. Before the last one, when `prs` has no later entry, the slice gets the status `building`, `owner: orchestrator` and the `NEXT` message in `next`.
    - **Closed without a merge.** Write `closed: true` and park the slice with `pr_closed`.
    - **Open, with an `approved_sha` that differs from the head.** Only for a slice that is `approved`, or `parked` with `user_item` or `deploy_behind`. The slice gets the status `reviewing`, `owner: orchestrator` and review point 1 in `next`.
 3. With merge on, check the deploy of [deploy.md](deploy.md) before the first merge.
-4. When the ledger has a `pause`, delete `.exit` and `.head` of the failed review attempt, set `pause` to null, and continue its slice from `next`. The failed runs of the pause were not rounds.
+4. When the ledger has a `pause`, set `pause` to null and continue its slice from `next`. A new review attempt takes the next `<try>` of [review.md](review.md). The failed runs of the pause were not rounds.
 5. Give each `waiting` slice whose slices are now on the base branch the status `queued`, and write its brief.
-6. Add each new slice of the arguments with step 1, points 3 to 8. Keep the answers of the ledger. `--merge`, `--no-merge` and `--hammer` change `merge` and `hammer`. Each model flag of the call replaces its value in `models` and sets `confirmed` of that role to false. A role with `confirmed: false` runs its probe again before its next turn.
+6. Add each new slice of the arguments with step 1, points 3 to 8. Keep the answers of the ledger. `--merge`, `--no-merge` and `--hammer` change `merge` and `hammer`. Each model flag of the call replaces its value in `models` and sets `confirmed` of that role to false. A role with `confirmed: false` runs its probe again before its next turn. `send` keeps the model and the effort of `start`, so after a change of `models.sub_session`, the next turn of each slice starts a new session as the last item of point 8 says.
 7. A `parked` slice starts again only when the user names it or answers its question. [ledger.md](ledger.md) says what each restart does.
 8. Continue each slice in flight from its `owner`:
    - **`orchestrator`.** Do the action of `next`. Send no message that `next` does not name.
-   - **`sub_session`.** Read the files of `out_prefix`. A live process in `.pid` means the turn runs: wait for it. An `.exit` file goes to step 3. No `.exit` and no live process means the turn stopped: send the `CONTINUE` message.
-   - A `send` that fails because the agent has no such session starts a new session in the same worktree with the brief, and with "Setup" replaced by the replacement text of [session-brief.md](session-brief.md). The first report of the new session has the number `report_seen` plus 1. Write the new `session_id`.
+   - **`sub_session`.** Wait for `<out_prefix>.exit` as [Turns](#turns) says. `done` goes to step 3. `stopped` means that the turn stopped. Send the `CONTINUE` message.
+   - A `send` that fails because the agent has no such session, and each turn after a change of `models.sub_session`, starts a new session in the same worktree with the brief, and with "Setup" replaced by the replacement text of [session-brief.md](session-brief.md). The first report of the new session has the number `report_seen` plus 1. Write the new `session_id`.
 
 Done when each status of the ledger agrees with GitHub and the base branch, and each slice in flight has a turn, a review or a wait that runs.
 

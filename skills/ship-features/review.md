@@ -2,7 +2,7 @@
 
 Step 5 of [ship-features](SKILL.md). A `pr_open` report starts a round. Each review that gives a verdict on a pull request head is one round. A pull request gets at most `review.max_rounds` rounds. The target is `review.target_rounds` rounds or fewer. Reviews of two pull requests can run at the same time.
 
-`<review agent>`, `<review model>` and `<review effort>` are `models.reviewer` of the ledger, with the requested values of the run. `<attempt>` is `round` plus 1. `<out>` is `<run directory>/slice-<id>/review-pr<number>-r<attempt>`.
+`<review agent>`, `<review model>` and `<review effort>` are `models.reviewer` of the ledger, with the requested values of the run. `<attempt>` is `round` plus 1. `<out>` is `<run directory>/slice-<id>/review-pr<number>-r<attempt>-t<try>`, with the lowest `<try>` from 1 whose `<out>.claim` does not exist, because each adapter call needs a new out prefix.
 
 1. **Check the head.** Set the status `reviewing`. Run `gh pr view <number> --json state,baseRefName,headRefName,headRefOid`. A round starts on an open pull request to `base.branch` from the branch of the ledger, with a head that the worktree has and no failed check. Each other case starts no round:
    - A closed pull request gets `closed: true` and parks the slice with `pr_closed`. A merged one gets the handling of Resume, point 2.
@@ -16,23 +16,23 @@ Step 5 of [ship-features](SKILL.md). A `pr_open` report starts a round. Each rev
    cd <worktree>
    [ "$(git rev-parse HEAD)" = "<head sha>" ] || exit 91
    git fetch <base.remote> <base.branch> || exit 92
-   rm -rf <review.history_dir> && mkdir -p <review.history_dir>
+   mkdir -p <review.history_dir> && rm -f <review.history_dir>/review-pr<number>-r*.comment.md
    cp <run directory>/slice-<id>/review-pr<number>-r*.comment.md <review.history_dir>/ 2> /dev/null
    echo "<head sha>" > <out>.head
    SHIP_FEATURES_REVIEW_HISTORY=<review.history_dir> nohup sh <skill>/adapters/<review agent>.sh review <worktree> <base.remote>/<base.branch> <review model> <review effort> <out> <rules.file> "<review.rules_heading>" <review.flags.<review agent> ...> > /dev/null 2>&1 &
    ```
 
-   Git must ignore `review.history_dir` in the worktree. The comment of each earlier round goes there, and the reviewer reads it. Write `owner: orchestrator` and point 3 with `<out>` in `next`. An exit 91 or 92 of the preparation means that no review ran: go to point 1. After the same exit 2 times in a row, write a `pause` with `review_failed`.
+   Git must ignore `review.history_dir` in the worktree. The comment of each earlier round goes there, and the reviewer reads it. The preparation removes only the comment copies of this pull request, never the directory, because the directory can hold other files. Write `owner: orchestrator` and point 3 with `<out>` in `next`. An exit 91 or 92 of the preparation means that no review ran: go to point 1. After the same exit 2 times in a row, write a `pause` with `review_failed`.
 3. **Find a failed run.** A failed run is not a round. The run failed when one of these is true:
    - `<out>.exit` is not 0.
-   - `<out>.review.json` does not exist.
+   - `<out>.review.json` does not exist. The adapter writes it only after the result passes the schema.
    - `<out>.errors` has a line that starts with `Loaded only`. The reviewer loaded only a part of `rules.file`.
 
    Then find the cause:
    - **Limit of the reviewer.** `limit` of `<out>.result.json` is true. Run no second review. Write a `pause` with `reviewer_quota`, with the reset time when `.log` or `.errors` has one.
    - **Part of the rules.** A `Loaded only` line. A second run gives the same result. Write a `pause` with `review_failed` and the line.
    - **Each other cause.** Add 1 to `failed_reviews` of the pull request and run the review one more time. After a second failed run, write a `pause` with `review_failed`.
-4. **Confirm the reviewer.** Compare `model` and `effort` of `<out>.session.json`, and each item of `threads` when it exists, with `models.reviewer`. A value that is not null and differs writes a `pause` with `reviewer_mismatch` and both values. Post no comment.
+4. **Confirm the reviewer.** Run the model check of [Turns](SKILL.md#turns) with `models.reviewer` on `<out>.session.json`, and on each item of `threads` when it exists. A difference writes a `pause` with `reviewer_mismatch` and both values. Post no comment.
 5. **Read the verdict.** The priority of a finding is its `priority`. A finding with a null priority takes the priority of a `[P0]` to `[P3]` tag in its title, and a finding with neither counts as 1. A finding blocks when its priority is in `review.blocking`. The review approves the head when `verdict` is `correct` and no finding blocks.
 
    ```bash
@@ -56,6 +56,6 @@ Step 5 of [ship-features](SKILL.md). A `pr_open` report starts a round. Each rev
 
 **SHA lock.** A pull request is approved only while its head on GitHub equals `approved_sha`. Check this before each action of step 6. A different head starts a new round.
 
-**Resume of a review.** When `<out>.head` has the head, `<out>.exit` has 0 and `<out>.review.json` exists, an earlier turn ran this review: continue at point 3 with its files. When `<out>.pid` names a live process, the review runs: wait for `<out>.exit`. In each other case, run the review.
+**Resume of a review.** Take `<out>` from `out_prefix` of the slice. When `<out>.head` has the head, `<out>.exit` has 0 and `<out>.review.json` exists, an earlier turn ran this review. Continue at point 3 with its files. When `<out>.claim` exists without `<out>.exit`, wait for it as [Turns](SKILL.md#turns) says. In each other case, run the review with the next `<try>`.
 
 Done when `approved_sha` equals the `headRefOid` of the pull request and each finding that does not block is in the pull request body, or the slice is parked or the run has a `pause`.
