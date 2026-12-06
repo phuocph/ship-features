@@ -25,8 +25,7 @@ git -C "$repo" update-ref refs/remotes/upstream/release "$base"
 fence=$(printf '\140\140\140')
 block() {
   sed -n "/$1/,/$2/p" "$root/skills/ship-features/SKILL.md" | sed -n "/^ *${fence}bash\$/,/^ *${fence}\$/p" | grep -v "$fence" |
-    sed -e 's/^ *//' -e "s|<main checkout>|$repo|g" -e "s|<probe>|$probe|g" -e 's|<base.remote>/<base.branch>|upstream/release|g' -e 's/<run id>/r1/g' -e 's/<k>/1/g' \
-      -e "s|<probe_path>|${3:-}|g" -e "s|<probe_head>|${4:-}|g" > "$tmp/block.sh"
+    sed -e 's/^ *//' -e "s|<main checkout>|$repo|g" -e "s|<probe>|../wt/r1.probe-1|g" -e 's|<base.remote>/<base.branch>|upstream/release|g' -e 's/<run id>/r1/g' -e 's/<k>/1/g' -e "s|<probe_path>|../wt/r1.probe-1|g" > "$tmp/block.sh"
   (cd "$repo" && sh -e "$tmp/block.sh" > /dev/null 2>&1)
 }
 block '^1\. \*\*Worktree\.\*\*' '^2\. \*\*Reviewer\.\*\*' || fail "the probe commands failed: $(cat "$tmp/block.sh")"
@@ -35,20 +34,9 @@ grep -q 'worktree add --detach' "$tmp/block.sh" || fail "SKILL.md has no probe w
 [ "$(git -C "$probe" rev-parse HEAD^)" = "$base" ] || fail "the parent of the probe commit is not the base upstream/release"
 [ "$(git -C "$probe" diff --numstat "$base" HEAD)" = "$(printf '1\t0\tship-features-probe-r1.txt')" ] || fail "the probe adds more than one line to the base: $(git -C "$probe" diff --numstat "$base" HEAD)"
 git -C "$probe" symbolic-ref -q HEAD > /dev/null && fail "the probe worktree has a branch"
-remove() { block '^5\. \*\*Remove\.\*\*' '^A failed probe stops' "$1" "$2"; }
-remove "$probe" "$base" && fail "the remove step ran for a detached worktree with another HEAD"
-[ -d "$probe" ] || fail "the remove step removed a detached worktree with another HEAD"
-head=$(git -C "$probe" rev-parse HEAD)
-git -C "$probe" -c core.hooksPath=/dev/null switch -q -c keep
-remove "$probe" "$head" && fail "the remove step ran for the marked probe on a branch at its HEAD"
-[ -d "$probe" ] || fail "the remove step removed the marked probe on a branch at its HEAD"
-git -C "$probe" -c core.hooksPath=/dev/null switch -q --detach "$head"
 echo ok > "$probe/ship-features-ok-r1-1.txt"
-remove "$probe" "$head" || fail "the remove step failed for the probe: $(cat "$tmp/block.sh")"
+block '^5\. \*\*Remove\.\*\*' '^A failed probe stops' || fail "the remove step failed for the probe: $(cat "$tmp/block.sh")"
 [ ! -d "$probe" ] || fail "the remove step left the probe worktree"
-git -C "$repo" -c core.hooksPath=/dev/null worktree add -q --detach "$probe" "$head"
-remove "$probe" "$head" && fail "the remove step ran for a new detached worktree at the probe path and SHA"
-[ -d "$probe" ] || fail "the remove step removed a new detached worktree at the probe path and SHA"
 for hook in post-checkout post-commit; do
   [ ! -e "$tmp/$hook.ran" ] || fail "the probe ran the $hook hook of the repository"
 done

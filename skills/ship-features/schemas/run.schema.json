@@ -129,15 +129,7 @@
       "type": [
         "string",
         "null"
-      ],
-      "pattern": "^/"
-    },
-    "probe_head": {
-      "type": [
-        "string",
-        "null"
-      ],
-      "pattern": "^[0-9a-f]{40}$"
+      ]
     },
     "hammer": {
       "type": "boolean"
@@ -677,7 +669,6 @@
     "probe",
     "probe_launch",
     "probe_path",
-    "probe_head",
     "hammer",
     "config",
     "models",

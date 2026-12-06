@@ -14,7 +14,6 @@
   "probe": 1,
   "probe_launch": null,
   "probe_path": null,
-  "probe_head": null,
   "hammer": false,
   "config": {
     "base": {
