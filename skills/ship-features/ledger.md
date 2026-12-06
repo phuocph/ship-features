@@ -79,7 +79,7 @@ A stop can come at each point of a turn, for example when an agent has no credit
 | `planning` | A `plan_ready` or `blocked` report is read, and no reply went out | `orchestrator` | The step of `next`: step 4, or step 3, point 3 |
 | `reviewing` | A `pr_open` report is read, and the ledger has no verdict for the head | `orchestrator` | Resume, point 3, on the review of `out_prefix`, then "Resume of a review" of [review.md](review.md) |
 | `reviewing` | The ledger has the verdict of the head, and the comment or the review message did not go out | `orchestrator` | Review point 7 |
-| `reviewing`, `building` | `next` names an action `issued` | `orchestrator` | Resume, point 2. Its outcome goes to point 5 or point 10 |
+| `reviewing`, `building` | `next` names an action `issued <id>` or `checking <id>` | `orchestrator` | Resume, point 2. Its outcome goes to point 5 or point 10 |
 | `reviewing` | `approved_sha` equals the head, and the run has merge on | `orchestrator` | Resume, point 10. The merge gate runs again from point 1. No second review of this head starts |
 | `reviewing` | `next` is "send REBASE" | `orchestrator` | Resume, point 3, on the out prefix of `next`. `not_started` goes through the merge gate from point 1, which sends a new `REBASE` only when the mode is still on and the tip still moved |
 | `building`, `reviewing` | A pull request is merged, and the result of its runs or the `NEXT` message is open | `orchestrator` | Resume, point 5, then the action of `next` |
