@@ -20,6 +20,16 @@ launch() {
   [ -s "$run/action-a.pid" ] || fail "$needs with $ledger wrote no pid file"
 }
 
+real_jq=$(command -v jq)
+mkdir -p "$tmp/bin"
+printf '#!/bin/sh\n[ -s "%s" ] || echo "jq ran before the pid file" >> "%s"\nexec "%s" "$@"\n' "$run/action-a.pid" "$tmp/order" "$real_jq" > "$tmp/bin/jq"
+chmod +x "$tmp/bin/jq"
+printf '{"merge": false, "hammer": false}\n' > "$run/run.json"
+rm -f "$run/action-a.pid"
+PATH="$tmp/bin:$PATH" sh "$action" "$run" a merge true > "$tmp/out"
+expect $? 3 "$tmp/out" "" "a launch with a stub jq"
+[ ! -e "$tmp/order" ] || fail "the launcher read the mode before it wrote its pid file"
+
 launch 0 merge '{"merge": true, "hammer": false}'
 [ -s "$tmp/ran" ] || fail "merge on ran no command"
 [ "$(cut -d ' ' -f 1 "$run/action-a.pid")" = "$(cat "$tmp/ran")" ] || fail "the pid file names another process than the command"

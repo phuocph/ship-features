@@ -108,7 +108,7 @@ The first review of the pull request found more races of the files: a release or
 
 ## Mutation checks (version 2)
 
-Each row is one change to a scratch copy of `wait.sh` or of an adapter. W rows run `tests/wait_test.sh`. A and R rows run `tests/adapter_contract_test.sh`, except R1 to R5, R26 and R27, which run `tests/wait_test.sh`. R1 to R25 are the fixes of review round 1, R26 to R47 the fixes of round 2, R48 to R53 the fixes of round 3, R54 to R62 the fixes of round 4, R63 to R65 the fixes of round 5, and R66 to R72 the launcher of round 5. Each of the 111 mutations makes its test fail on macOS, except R25, which fails in `ubuntu:26.04`. R26 and R27 fail on both. Round 4 ran again only the rows of the tests that it changed, on macOS: R16 to R19, R27 to R29 and R48 to R62. Round 5 ran R16, R19 and R63 to R72 on macOS. R66 to R72 run `tests/action_test.sh`. Round 5 replaced the Codex flag denylist with an allowlist, so R17 and R55 to R58 name code that is gone. It moved the KILL proof to its own `.kill` marker, so R28 and R49 name a compare that is gone, and R29 changes a marker that no test reads now. The last column names the first case that fails.
+Each row is one change to a scratch copy of `wait.sh` or of an adapter. W rows run `tests/wait_test.sh`. A and R rows run `tests/adapter_contract_test.sh`, except R1 to R5, R26 and R27, which run `tests/wait_test.sh`. R1 to R25 are the fixes of review round 1, R26 to R47 the fixes of round 2, R48 to R53 the fixes of round 3, R54 to R62 the fixes of round 4, R63 to R65 the fixes of round 5, R66 to R72 the launcher of round 5, and R73 the fix of round 6. Each of the 112 mutations makes its test fail on macOS, except R25, which fails in `ubuntu:26.04`. R26 and R27 fail on both. Round 4 ran again only the rows of the tests that it changed, on macOS: R16 to R19, R27 to R29 and R48 to R62. Round 5 ran R16, R19 and R63 to R72 on macOS. R66 to R73 run `tests/action_test.sh`. Round 6 ran R29 and R73 on macOS. R29 fails again, because the test of an agent that another process killed now requires the `TERM` marker. Round 5 replaced the Codex flag denylist with an allowlist, so R17 and R55 to R58 name code that is gone. It moved the KILL proof to its own `.kill` marker, so R28 and R49 name a compare that is gone, and R29 changes a marker that no test reads now. The last column names the first case that fails.
 
 | # | File | Mutation | First failing case |
 |---|---|---|---|
@@ -179,7 +179,7 @@ Each row is one change to a scratch copy of `wait.sh` or of an adapter. W rows r
 | R26 | `wait.sh` | Wait counts only four suffixes | a new out file with another suffix |
 | R27 | `lib.sh` | A zombie counts as alive | an agent that ended and is not reaped |
 | R28 | `lib.sh` | Any stop file relabels a failure | a turn that another process killed |
-| R29 | `lib.sh` | Stop writes no signal marker | a killed turn has exit 137, 143 expected |
+| R29 | `lib.sh` | Stop writes no signal marker | stop wrote no TERM marker for an agent that ignores TERM |
 | R30 | `claude.sh` | Claude takes a permission option at any place | claude check sub AGENTS.md --permission-mode acceptEdits |
 | R31 | `codex.sh` | Codex reads options after `--` | codex check sub AGENTS.md -- --dangerously-bypass-approvals-and-sandbox |
 | R32 | `lib.sh` | Any check role passes | claude check subb AGENTS.md --permission-mode acceptEdits |
@@ -223,6 +223,7 @@ Each row is one change to a scratch copy of `wait.sh` or of an adapter. W rows r
 | R70 | `action.sh` | The launcher writes its pid file after the mode read | merge with merge off wrote no pid file |
 | R71 | `action.sh` | The launcher runs the command as a child | the pid file names another process than the command |
 | R72 | `action.sh` | The launcher runs on an unreadable ledger | merge with no ledger gives exit 0, 70 expected |
+| R73 | `action.sh` | The launcher reads the mode before it writes its pid file | the launcher read the mode before it wrote its pid file |
 
 Notes:
 

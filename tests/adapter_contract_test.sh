@@ -229,13 +229,15 @@ SHIP_FEATURES_FAKE_CASE=deaf sh "$fake" send "$session" "$wt" "$tmp/message.md" 
 pids="$pids $adapter"
 wait_for "$k.events.jsonl"
 read -r agent _ < "$k.pid"
-SHIP_FEATURES_STOP_GRACE=30 sh "$fake" stop "$k" > /dev/null & stopper=$!
+SHIP_FEATURES_STOP_GRACE=30 sh "$fake" stop "$k" > "$tmp/stop.out" & stopper=$!
 pids="$pids $stopper"
 i=0
 until [ "$(cat "$k.stop" 2> /dev/null)" = TERM ] || [ "$i" -ge 20 ]; do sleep 1; i=$((i + 1)); done
+[ "$(cat "$k.stop" 2> /dev/null)" = TERM ] || fail "stop wrote no TERM marker for an agent that ignores TERM"
 kill -9 "$agent"
 wait "$adapter"
 wait "$stopper"
+expect $? 0 "$tmp/stop.out" stopped "stop of an agent that another process killed"
 [ "$(cat "$k.exit")" = 137 ] || fail "a turn that another process killed after TERM has exit $(cat "$k.exit"), 137 expected"
 
 mkdir -p "$tmp/nops"
