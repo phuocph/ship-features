@@ -762,7 +762,6 @@
           "required": [
             "enabled",
             "method",
-            "delete_branch",
             "user_items"
           ]
         },

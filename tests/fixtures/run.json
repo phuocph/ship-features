@@ -89,7 +89,6 @@
     "merge": {
       "enabled": true,
       "method": "squash",
-      "delete_branch": true,
       "user_items": null
     },
     "ci": {
@@ -172,7 +171,7 @@
       "out_started": 1796552520,
       "stall_notice": null,
       "report_seen": 3,
-      "no_report_turns": 1,
+      "no_report_turns": 0,
       "wanted_changes": [],
       "gates_passed": [
         "plan"

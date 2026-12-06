@@ -90,7 +90,6 @@
     "merge": {
       "enabled": true,
       "method": "squash",
-      "delete_branch": true,
       "user_items": null
     },
     "ci": {
