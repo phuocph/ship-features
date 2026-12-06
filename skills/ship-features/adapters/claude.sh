@@ -3,7 +3,6 @@ set -u
 
 here=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd) || exit 70
 . "$here/lib.sh"
-
 claude_bin=${SHIP_FEATURES_CLAUDE:-claude}
 config_dir=${CLAUDE_CONFIG_DIR:-$HOME/.claude}
 schema="$here/../schemas/review.schema.json"
@@ -73,6 +72,7 @@ case $verb in
         *) sf_check_fail claude sub "The flags of the sub session do not start with a valid permission mode." "Put --permission-mode <mode> or --dangerously-skip-permissions first in sub_session.flags.claude." ;;
       esac
     fi
+    [ "$role" != review ] || for f in "$@"; do case $f in --tools*|--mcp-config*|--settings*|--plugin-dir*) sf_check_fail claude review "review.flags.claude has $f, and a Claude review has only the tools Read, Grep and Glob." "Remove $f from review.flags.claude." ;; esac; done
     if [ -z "${ANTHROPIC_API_KEY:-}" ]; then
       auth=$("$claude_bin" auth status 2> /dev/null)
       [ "$(printf '%s' "$auth" | jq -r '.loggedIn // false' 2> /dev/null)" = true ] || sf_check_fail claude "$role" "The claude CLI is not signed in: claude auth status has loggedIn false." "Run: claude auth login"
@@ -94,17 +94,19 @@ case $verb in
     [ $# -ge 7 ] || sf_usage "${usage:?}"
     worktree=$(sf_abs "$1") base=$2 model=$3 effort=$4 prefix=$(sf_abs "$5") rules=$6 heading=$7
     shift 7
-    [ $# -eq 0 ] && set -- --permission-mode dontAsk --allowedTools 'Read,Grep,Glob,Bash(git diff:*),Bash(git log:*),Bash(git show:*),Bash(git merge-base:*),Bash(git status:*)'
+    set -- "$@" --tools Read,Grep,Glob --strict-mcp-config --permission-mode dontAsk
     history=${SHIP_FEATURES_REVIEW_HISTORY:-tmp/review}
+    sf_begin "$prefix"
+    diff=$(git -C "$worktree" diff "$base...HEAD" 2> /dev/null) || sf_fail_early "$prefix" claude review "git diff $base...HEAD failed in $worktree" "" "$model" "$effort"
     prompt=$(
       printf 'You review one change. Follow these four orders.\n'
-      printf '1. Review the diff of HEAD against its merge base with %s: run git diff %s...HEAD. Read other files only to confirm a finding.\n' "$base" "$base"
+      printf '1. Review the diff of HEAD against its merge base with %s, the output of git diff %s...HEAD at the end of this prompt. Read other files only to confirm a finding.\n' "$base" "$base"
       printf '2. Apply the section "%s" of %s. Read that section before the diff.\n' "$heading" "$rules"
       printf '3. Read each file in %s when the directory exists. These are the comments of the earlier review rounds.\n' "$history"
-      printf '4. Change no file, and run no command that writes.\n'
+      printf '4. Change no file.\n'
       printf 'Give the verdict "correct" when the diff adds no defect, else "incorrect". Each finding has a title that starts with its tag [P0] to [P3], a body that names the input that gives the wrong result, the priority as an integer from 0 to 3, the file path from the repository root, and the first and last line.\n'
+      printf '\nThe diff:\n\n%s\n' "$diff"
     )
-    sf_begin "$prefix"
     if ! sf_put "$prefix.prompt" "$prompt"; then
       sf_fail_early "$prefix" claude review "cannot write $prefix.prompt" "" "$model" "$effort"
     fi

@@ -3,7 +3,6 @@ set -u
 
 here=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd) || exit 70
 . "$here/lib.sh"
-
 codex_home=${CODEX_HOME:-$HOME/.codex}
 doc_bytes=${SHIP_FEATURES_CODEX_DOC_BYTES:-65536}
 
@@ -14,20 +13,17 @@ codex_bin() {
   if [ -x "$app" ]; then printf '%s' "$app"; return 0; fi
   return 1
 }
-
 record_of() {
   for record in "$codex_home"/sessions/*/*/*/rollout-*-"$1".jsonl; do
     [ -f "$record" ] && { printf '%s' "$record"; return 0; }
   done
   return 0
 }
-
 settings_of() {
   record=$(record_of "$1")
   [ -n "$record" ] || return 1
   jq -c 'select(.payload.type == "thread_settings_applied") | .payload.thread_settings | {model, effort: .reasoning_effort}' "$record" | tail -n 1
 }
-
 thread_of() {
   jq -rR 'fromjson? | select(.type == "thread.started") | .thread_id' "$1.events.jsonl" 2> /dev/null | head -n 1
 }
@@ -95,6 +91,7 @@ case $verb in
         case $1:${2:-} in -c:[!-]*=*) shift 2 ;; *) sf_check_fail codex sub "codex start or send does not take \"$1\" from sub_session.flags.codex." "After the permission options, give each flag as the pair -c <key>=<value>." ;; esac
       done
     fi
+    [ "$role" != review ] || for f in "$@"; do case $f in *sandbox_mode*) [ "$(printf '%s' "${f#*=}" | tr -d "\"' ")" = read-only ] ;; -s*|--sandbox*|--full-auto|--dangerously-bypass-approvals-and-sandbox) false ;; esac || sf_check_fail codex review "review.flags.codex has $f, and a Codex review runs with sandbox_mode read-only." "Remove $f from review.flags.codex."; done
     top=$(git -C "$(dirname "$rules")" rev-parse --show-toplevel 2> /dev/null)
     sub_dir=$(git -C "$(dirname "$rules")" rev-parse --show-prefix 2> /dev/null)
     if [ "$role" = review ] && { [ "$(basename "$rules")" != AGENTS.md ] || [ -z "$top" ] || [ -n "$sub_dir" ]; }; then
@@ -117,7 +114,7 @@ case $verb in
     session='' input=/dev/null worktree=$(sf_abs "$1") base=$2 model=$3 effort=$4 prefix=$(sf_abs "$5") rules=$6
     shift 7
     sf_turn_begin codex
-    [ $# -eq 0 ] && set -- -c 'sandbox_mode="read-only"'
+    set -- "$@" -c 'sandbox_mode="read-only"'
     bin=$(codex_bin) || sf_fail_early "$prefix" codex review "codex CLI not found" "" "$model" "$effort"
     case $rules in /*) rules_path=$rules ;; *) rules_path=$worktree/$rules ;; esac
     bytes=$(wc -c < "$rules_path" 2> /dev/null | tr -d ' ')

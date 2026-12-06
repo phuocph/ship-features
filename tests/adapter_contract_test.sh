@@ -291,13 +291,14 @@ printf '%s\n' '{"type":"session_meta","payload":{"id":"t-9","parent_thread_id":"
   '{"payload":{"type":"thread_settings_applied","thread_settings":{"model":"gpt-z","reasoning_effort":"minimal"}}}' > "$sessions/rollout-w-t-9.jsonl"
 stubbed() { env CODEX_HOME="$tmp/codex-home" CLAUDE_CONFIG_DIR="$tmp/claude-home" SHIP_FEATURES_CODEX="$stub" SHIP_FEATURES_CLAUDE="$stub" "$@"; }
 schema_text=$(cat "$skill/schemas/review.schema.json")
-tools='Read,Grep,Glob,Bash(git diff:*),Bash(git log:*),Bash(git show:*),Bash(git merge-base:*),Bash(git status:*)'
 printf '%s\n' -p --output-format stream-json --verbose --session-id UUID --model m-x --effort e-x --permission-mode acceptEdits > "$tmp/claude-start.want"
 printf '%s\n' -p --output-format stream-json --verbose --resume s-1 --model m-x --effort e-x --permission-mode acceptEdits > "$tmp/claude-send.want"
-printf '%s\n' -p --output-format stream-json --verbose --session-id UUID --model m-x --effort e-x --json-schema "$schema_text" --permission-mode dontAsk --allowedTools "$tools" > "$tmp/claude-review.want"
+printf '%s\n' -p --output-format stream-json --verbose --session-id UUID --model m-x --effort e-x --json-schema "$schema_text" --permission-mode acceptEdits --tools Read,Grep,Glob --strict-mcp-config --permission-mode dontAsk > "$tmp/claude-review.want"
 printf '%s\n' exec --json -C "$wt" -c project_doc_max_bytes=65536 -m m-x -c 'model_reasoning_effort="e-x"' -c 'sandbox_mode="workspace-write"' - > "$tmp/codex-start.want"
 printf '%s\n' exec resume --json -c project_doc_max_bytes=65536 -m m-x -c 'model_reasoning_effort="e-x"' -c 'sandbox_mode="workspace-write"' t-1 - > "$tmp/codex-send.want"
-printf '%s\n' exec review --base origin/main -c project_doc_max_bytes=65536 --json -m m-x -c 'model_reasoning_effort="e-x"' -c 'sandbox_mode="read-only"' > "$tmp/codex-review.want"
+printf '%s\n' exec review --base origin/main -c project_doc_max_bytes=65536 --json -m m-x -c 'model_reasoning_effort="e-x"' -c 'sandbox_mode="workspace-write"' -c 'sandbox_mode="read-only"' > "$tmp/codex-review.want"
+printf 'probe diff line\n' > "$wt/b.txt"
+if ! { git -C "$wt" add b.txt && git -C "$wt" commit -qm 'Add b'; }; then fail "cannot commit in the worktree"; fi
 args_ok() { sed '6s/^[0-9a-f-]\{36\}$/UUID/' "$tmp/$1.in.args" | cmp -s - "$tmp/$1.want" || fail "$1 arguments: $(cat "$tmp/$1.in.args")"; }
 for agent in claude codex; do
   case $agent in claude) set -- --permission-mode acceptEdits ;; codex) set -- -c 'sandbox_mode="workspace-write"' ;; esac
@@ -314,11 +315,11 @@ for agent in claude codex; do
   cmp -s "$tmp/$agent-send.in" "$tmp/message.md" || fail "$agent send did not give the agent the message file"
   args_ok "$agent-send"
   q3="$run_dir/slice-cli/$agent-review"
-  stubbed STUB_STDIN="$tmp/$agent-review.in" sh "$skill/adapters/$agent.sh" review "$wt" origin/main m-x e-x "$q3" AGENTS.md '## Review guidelines' > "$tmp/out" || fail "$agent review: $(cat "$tmp/out")"
+  stubbed STUB_STDIN="$tmp/$agent-review.in" sh "$skill/adapters/$agent.sh" review "$wt" origin/main m-x e-x "$q3" AGENTS.md '## Review guidelines' "$@" > "$tmp/out" || fail "$agent review: $(cat "$tmp/out")"
   files_ok "$q3" "$agent review"
   args_ok "$agent-review"
   if [ "$agent" = claude ]; then
-    for want in 'git diff origin/main...HEAD' 'the section "## Review guidelines" of AGENTS.md' 'each file in tmp/review' 'Change no file' 'verdict "correct"'; do
+    for want in 'git diff origin/main...HEAD' 'the section "## Review guidelines" of AGENTS.md' 'each file in tmp/review' 'Change no file' 'verdict "correct"' '+probe diff line'; do
       grep -q -F -- "$want" "$tmp/$agent-review.in" || fail "claude review prompt lacks: $want"
     done
   else [ ! -s "$tmp/$agent-review.in" ] || fail "codex review input"; fi
@@ -329,6 +330,7 @@ for agent in claude codex; do
   jq -e --arg f "$q4.errors" '.failed | index($f)' "$tmp/out" > /dev/null || fail "$agent result does not name $q4.errors: $(cat "$tmp/out")"
 done
 jq -e '.model == "m-1"' "$run_dir/slice-cli/claude-review.session.json" > /dev/null || fail "claude review model"
+git -C "$wt" update-ref refs/remotes/upstream/release origin/main
 stubbed STUB_STDIN="$tmp/claude-review-2.in" SHIP_FEATURES_REVIEW_HISTORY=var/rounds sh "$skill/adapters/claude.sh" review "$wt" upstream/release m-x e-x "$run_dir/slice-cli/claude-review-2" docs/RULES.md '## Checks' > "$tmp/out" || fail "claude review with other inputs: $(cat "$tmp/out")"
 for want in 'git diff upstream/release...HEAD' 'the section "## Checks" of docs/RULES.md' 'each file in var/rounds'; do
   grep -q -F -- "$want" "$tmp/claude-review-2.in" || fail "claude review prompt lacks: $want"
@@ -366,6 +368,11 @@ check 1 claude sub AGENTS.md -- --dangerously-skip-permissions
 check 1 claude sub AGENTS.md -- --permission-mode acceptEdits
 check 1 claude subb AGENTS.md --permission-mode acceptEdits
 check 0 claude review AGENTS.md
+check 0 claude review AGENTS.md --permission-mode dontAsk
+check 1 claude review AGENTS.md --tools Bash
+check 1 claude review AGENTS.md --mcp-config m.json
+check 1 claude review AGENTS.md --settings '{}'
+check 1 claude review AGENTS.md --plugin-dir p
 check 0 codex sub AGENTS.md -c 'sandbox_mode="workspace-write"' -c 'approval_policy="never"'
 check 0 codex sub AGENTS.md --dangerously-bypass-approvals-and-sandbox
 check 1 codex sub AGENTS.md -c 'sandbox_mode="workspace-write"'
@@ -405,6 +412,13 @@ check 1 codex sub AGENTS.md -c 'sandbox_mode="workspace-write"' -- -c 'approval_
 check 1 codex subb AGENTS.md --dangerously-bypass-approvals-and-sandbox
 check 1 fake subb AGENTS.md
 check 0 codex review AGENTS.md
+check 0 codex review AGENTS.md -c 'sandbox_mode="read-only"' -c 'model_verbosity="low"'
+check 1 codex review AGENTS.md -c 'sandbox_mode="danger-full-access"'
+check 1 codex review AGENTS.md -c 'sandbox_mode = "workspace-write"'
+check 1 codex review AGENTS.md -s workspace-write
+check 1 codex review AGENTS.md --sandbox=workspace-write
+check 1 codex review AGENTS.md --full-auto
+check 1 codex review AGENTS.md --dangerously-bypass-approvals-and-sandbox
 mkdir -p docs && cp AGENTS.md docs/AGENTS.md
 check 1 codex review docs/AGENTS.md
 SHIP_FEATURES_CODEX_DOC_BYTES=10 SHIP_FEATURES_CODEX=$stub sh "$skill/adapters/codex.sh" check sub AGENTS.md --dangerously-bypass-approvals-and-sandbox > "$tmp/out"

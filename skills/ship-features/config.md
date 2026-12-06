@@ -36,7 +36,7 @@ A run merges each approved pull request. The plugin has no merge option.
 | `review.history_dir` | `tmp/review` | The directory in the worktree that gets the comment of each earlier round. Git must ignore it. A relative path without a `.` or `..` part |
 | `review.blocking` | `[0, 1]` | The priorities that block an approval |
 | `review.max_rounds`, `review.target_rounds` | 10, 3 | The cap and the target of rounds for one pull request |
-| `review.flags.<agent>` | the read-only flags of the adapter | The CLI flags of a review session |
+| `review.flags.<agent>` | none | More CLI flags of a review session. The adapter adds its read-only flags after them, and `check review` fails on a flag that gives the reviewer write access |
 | `merge.method` | `squash` | How the run merges: `squash`, `merge` or `rebase`. The plugin deletes no branch. Turn on "Automatically delete head branches" of the repository on GitHub to delete each merged branch |
 | `merge.user_items` | null | The name of the section of `rules.file` that lists what the user decides before a merge |
 | `ci.workflow`, `ci.limit_minutes` | null, 15 | The GitHub Actions workflow that runs on the base branch after a merge, and its time limit |
