@@ -71,12 +71,19 @@ This is how each step runs a turn of a sub session, a review or a probe. Each ve
 
    Write the owner that waits (`sub_session` for a turn) to the ledger.
 3. Wait with `sh <skill>/scripts/wait.sh <out prefix> <out_started> <limit> <limits.stall_minutes> <worktree>`. When your agent can run a command in the background and continue you when it exits, run it that way with the limit 86400. In each other case, run it in the foreground with a limit below the command time limit of your agent (1500 for Codex), and run it again while the result is `timeout`. With more than one turn in flight, use the limit 60 for each one in turn, and handle each one that has a result. `wait.sh` exits 0 for `done` and `stopped`, 1 for `timeout`, 2 for `dead`, `not_started` and `stalled`, and 3 for `unknown`.
-4. Act on the result:
-   - `done`: read `<out prefix>.exit`, `.result.json` and `.session.json`. Then read the report of the worktree (step 3) or the review files ([review.md](review.md)).
-   - `stalled`: no file of the worktree and no `<out prefix>.*` file changed for `limits.stall_minutes`. When `stall_notice` is not this out prefix, send the stall notice of step 7 and write the out prefix to `stall_notice`. Then wait again with the stall minutes 0, which turns the stall check off.
-   - `dead` or `not_started`: the turn ended without a result. [Resume](#resume), point 3, has the action.
-   - `stopped`: you stopped the turn. Go on with the action that stopped it.
-   - `unknown`: a pid of the pid file is alive, and `ps` cannot read its start. Run `wait.sh` again up to 3 times, 10 seconds apart. When each read gives `unknown`, change nothing, stop, and ask the user. Never act on it as on `dead`.
+4. Act on the result by this table. [Resume](#resume) uses it too:
+
+   | Result | Meaning | Turn | Review |
+   |---|---|---|---|
+   | `done` | The launch ended | Read `<out prefix>.exit`, `.result.json` and `.session.json`, then the report of the worktree (step 3) | Point 3 of [review.md](review.md) with the files of `<out>` |
+   | `timeout` | The agent still runs | Wait again | Wait again |
+   | `stalled` | No file of the worktree and no `<out prefix>.*` file changed for `limits.stall_minutes` | When `stall_notice` is not this out prefix, send the stall notice of step 7 and write the out prefix to `stall_notice`. Then wait again with the stall minutes 0, which turns the stall check off | The same as a turn |
+   | `not_started` | The launch never ran | Do the action of `next` again with a new out prefix. A `REBASE` runs the [merge gate](deploy.md#merge-gate) first | Run the review again with the next `<try>` |
+   | `dead` | The agent ended without `.exit` | A failed turn, as the list below says | A failed run of point 3 of [review.md](review.md) |
+   | `stopped` | You stopped it | Do the action that stopped it. Without one, send `CONTINUE` with a new out prefix | Do the action that stopped it. Without one, run the next `<try>` of the same round |
+   | `unknown` | A pid is alive, and `ps` cannot read its start | Run `wait.sh` again up to 3 times, 10 seconds apart. When each read gives `unknown`, change nothing, stop, and ask the user. Never act on it as on `dead` | The same as a turn |
+
+   **Exit 70.** When `.exit` or the result in `<out prefix>.out` has the exit 70, the adapter could not write a file. Park the slice with `needs_user`, and name each file of `failed`.
 
 - A turn has no time limit.
 - Send a turn to a session only after the last turn of that session gave `done`, `stopped` or `dead`.
@@ -205,7 +212,7 @@ Stop and write the final report when one of these is true:
 
 **Notices.** Send one notice for each of these events: the run start of step 1, point 8, the final report, a stall, a failed run of `ci.workflow` or `deploy.workflow`, a `pause`, and a slice parked with `needs_user`. An event that also ends the run gets one notice. Each notice after the run start, and the final report, starts with the run id. Write the text to `<run directory>/notice.txt`. When `notify.command` of the ledger is not null, run `sh -c "$(jq -r .config.notify.command "<run directory>/run.json")" ship-features "$(cat "<run directory>/notice.txt")"`. The command reads the text as `$1`, so the text is data and never shell source. When your agent has a tool that sends a notice to the user, send the text with it too.
 
-**End of a run.** Before you write `ended_at`, run `wait.sh` with the limit 1 on each launch of the ledger. For each `timeout` or `stalled`, run `stop <out prefix>` of the adapter. An `unknown` gets the action of its row in [Resume](#resume), point 3. Keep `out_prefix` and `next` until `wait.sh` reports `done`, `dead`, `stopped` or `not_started` for that launch, so a Resume still finds it. While the run ends, read a `done` as [Turns](#turns), point 4, says, and write its result and its next action to the ledger. Send no message, approve no gate, and start no turn, review or probe. For `dead`, write the action of [Resume](#resume), point 3, in `next`, and do not run it. For `stopped`, write `owner: orchestrator` and the action that continues the launch in `next`. For a turn, that is `CONTINUE` with a new out prefix. For a review, that is the next `<try>` of the same round. A launch that never started gives `not_started` after the grace of `wait.sh`, and keeps its `next`. Then write `ended_at` with the final report. A Resume continues from the ledger.
+**End of a run.** Run `wait.sh` with the limit 1 on each launch of the ledger, and `stop <out prefix>` of the adapter on each one that gives `timeout` or `stalled`. Keep each `out_prefix` and `next`. Then write `ended_at` with the final report. A Resume acts on each launch by the table of [Turns](#turns).
 
 The final report is one message in `report.language`. It starts with the run id. With `--hammer`, the deploy section of [deploy.md](deploy.md) comes next. Then comes this table, in the order of the ledger:
 
@@ -241,18 +248,9 @@ A call for a run with a ledger continues it. A process can die at any line, also
    - `rerun <workflow run id> from attempt <attempt>`: `gh run view <workflow run id> --json status,conclusion,attempt`. An attempt above `<attempt>` is the rerun, and the waits of [After the merge](deploy.md#after-the-merge) continue on it with the new hammer mode. Another attempt means that the rerun did not start. The one rerun is not spent, and the waits handle the failure with the new hammer mode.
 
    The time since the crash is not an outcome. A failed read is a stop. Each model flag of the call, and `--review-agent`, replaces its value in `models` and sets `confirmed` of that role to false. `--review-agent` writes `models.reviewer.agent`, and the model and the effort of `--review-model` and `--review-effort`, or null. A role with `confirmed: false` runs its `check` and its probe again before its next turn or review. `send` keeps the model and the effort of `start`, so after a change of `models.sub_session`, the next turn of each slice starts a new session.
-3. **Launches.** Run `wait.sh "<run directory>/<out prefix>" <out started> 1 0` on each recorded launch, whatever the owner. These are `out_prefix` of each slice whose `owner` is `sub_session` or whose `next` names that out prefix. Point 4 handles `probe_launch`. A `next` that names no out prefix comes after the result of the last launch was read.
+3. **Launches.** Run `wait.sh "<run directory>/<out prefix>" <out started> 1 0` on each recorded launch, whatever the owner. These are `out_prefix` of each slice whose `owner` is `sub_session` or whose `next` names that out prefix. Act on each result by the table of [Turns](#turns), point 4. Point 4 handles `probe_launch`. A `next` that names no out prefix comes after the result of the last launch was read.
 
-   | Result | Meaning | Action |
-   |---|---|---|
-   | `done` | The launch ended while nobody waited | Read it as [Turns](#turns), point 4, says |
-   | `timeout` or `stalled` | The agent still runs | Wait for it |
-   | `not_started` | The launch never ran | Do the action of `next` again with a new out prefix. A `REBASE` runs the [merge gate](deploy.md#merge-gate) first |
-   | `dead` | The agent ended without `.exit` | When `<out prefix>.out` has a result with the exit 70, the adapter could not write a file. Park the slice with `needs_user`, and name each file of `failed`. Else a turn gets one `CONTINUE` message with a new out prefix, then the park reason `no_report`. A review gets a new try of the same round, and `round` does not change |
-   | `unknown` | A pid is alive, and `ps` cannot read its start | Run `wait.sh` again up to 3 times, 10 seconds apart. When each read gives `unknown`, change nothing, stop, and ask the user. Never act on it as on `dead`. |
-   | `stopped` | This session stopped it | A turn gets `CONTINUE` with a new out prefix. A review gets the next `<try>` of the same round |
-
-4. **Probes.** Resume continues no probe attempt. When `probe_launch` is not null, run `wait.sh` on it as point 3 says. `timeout` or `stalled` gets `stop`, and Resume waits until it ends. `unknown` gets its row of point 3 first. Whatever the result, the attempt ends there: read no probe result, run no later probe step, and set `probe_launch` to null. When `probe_path` is not null, remove it as [Probes](#probes), point 5, says. The next probe is a new attempt with a new `<k>`.
+4. **Probes.** Resume continues no probe attempt. When `probe_launch` is not null, run `wait.sh` on it as point 3 says. `timeout` or `stalled` gets `stop`, and Resume waits until it ends. `unknown` gets its row of the table of [Turns](#turns) first. Whatever the result, the attempt ends there: read no probe result, run no later probe step, and set `probe_launch` to null. When `probe_path` is not null, remove it as [Probes](#probes), point 5, says. The next probe is a new attempt with a new `<k>`.
 5. **GitHub.** Read only the pull requests with `merged: false` and without `closed: true`: `gh pr view <number> --json state,baseRefName,headRefOid,mergeCommit`.
    - **Merged.** Run [After the merge](deploy.md#after-the-merge).
    - **Closed without a merge.** Write `closed: true` and park the slice with `pr_closed`.

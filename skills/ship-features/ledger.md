@@ -66,27 +66,9 @@ Each slice of `slices` is keyed by its id, a slug of lowercase ASCII with hyphen
 
 A slice is in flight while it has the status `planning`, `building` or `reviewing`. Step 2 starts a `queued` slice only while fewer than `limits.parallel` slices of the ledger are in flight. The count is of this ledger only.
 
-## Owner
-
-A stop can come at each point of a turn, for example when an agent has no credit left. This table says who owes the next action at each stop point, and what Resume does.
-
-| Status | The stop comes when | `owner` | Resume does |
-|---|---|---|---|
-| `queued`, `planning`, `building`, `reviewing` | A launch is written to the ledger, and the turn, the review or the message can have started | `orchestrator`, with the out prefix in `next` | Resume, point 3. `wait.sh` on `out_prefix` says whether the launch ran |
-| `planning`, `building`, `reviewing` | A turn runs, or a message to the sub session went out | `sub_session` | Resume, point 3. The result of `wait.sh` gives the action |
-| `planning` | A `plan_ready` or `blocked` report is read, and no reply went out | `orchestrator` | The step of `next`: step 4, or step 3, point 3 |
-| `reviewing` | A `pr_open` report is read, and the ledger has no verdict for the head | `orchestrator` | Resume, point 3, on the review of `out_prefix`, then "Resume of a review" of [review.md](review.md) |
-| `reviewing` | The ledger has the verdict of the head, and the comment or the review message did not go out | `orchestrator` | Review point 7 |
-| `reviewing`, `building` | `next` names a merge or a rerun of [deploy.md](deploy.md#actions-on-github) | `orchestrator` | Resume, point 2. Its outcome goes to point 5 or point 10 |
-| `reviewing` | `approved_sha` equals the head | `orchestrator` | Resume, point 10, runs the merge gate again. No second review of this head starts |
-| `reviewing` | `next` is "send REBASE" | `orchestrator` | Resume, point 3, on the out prefix of `next`. `not_started` runs the merge gate, which sends a new `REBASE` only when the tip still moved |
-| `building`, `reviewing` | A pull request is merged, and the result of its runs or the `NEXT` message is open | `orchestrator` | Resume, point 5, then the action of `next` |
-| `parked` | The user owes a decision | null | Park reasons |
-| `waiting` | Nobody owes an action | null | Resume, point 8 |
+## Pause reasons
 
 A `pause` stops the whole run. The user owes the fix, and the slice of the pause keeps `owner: orchestrator` with the step that failed in `next`.
-
-## Pause reasons
 
 | Reason | Cause | `next` of the slice |
 |---|---|---|

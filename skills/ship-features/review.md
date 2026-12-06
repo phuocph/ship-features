@@ -66,6 +66,4 @@ Step 5 of [ship-features](SKILL.md). A `pr_open` report starts a round. Each rev
 
 **SHA lock.** A pull request is approved only while its head on GitHub equals `approved_sha`. Check this before each action of step 6. A different head starts a new round.
 
-**Resume of a review.** Take `<out>` from `out_prefix` of the slice, and the result of `wait.sh` from [Resume](SKILL.md#resume), point 3. `done` with the head in `<out>.head` continues at point 3 with the files of `<out>`. `dead` is a failed run of point 3. `not_started` runs the review again with the next `<try>`. `timeout` or `stalled` waits for it.
-
 Done when `approved_sha` equals the `headRefOid` of the pull request and each finding that does not block is in the pull request body, or the slice is parked or the run has a `pause`.
