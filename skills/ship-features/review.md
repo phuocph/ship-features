@@ -15,10 +15,10 @@ Step 5 of [ship-features](SKILL.md). A `pr_open` report starts a round. Each rev
    ```bash
    cd "<worktree>" && [ "$(git rev-parse HEAD)" = "<head sha>" ] || exit 91
    git fetch <base.remote> <base.branch> || exit 92
-   rm -rf "<worktree>/<review.history_dir>" && mkdir -p "<worktree>/<review.history_dir>" || exit 93
-   for f in <run directory>/slice-<id>/review-pr<number>-r*.comment.md; do [ ! -e "$f" ] || cp "$f" "<worktree>/<review.history_dir>/" || exit 94; done
+   rm -rf "<review.history_dir>" && mkdir -p "<review.history_dir>" || exit 93
+   for f in <run directory>/slice-<id>/review-pr<number>-r*.comment.md; do [ ! -e "$f" ] || cp "$f" "<review.history_dir>/" || exit 94; done
    r="<run directory>/slice-<id>/review-pr<number>-replies.md"
-   [ ! -e "$r" ] || cp "$r" "<worktree>/<review.history_dir>/replies.md" || exit 94
+   [ ! -e "$r" ] || cp "$r" "<review.history_dir>/replies.md" || exit 94
    echo "<head sha>" > <out>.head || exit 95
    SHIP_FEATURES_REVIEW_HISTORY=<review.history_dir> nohup sh <skill>/adapters/<review agent>.sh review <worktree> <base.remote>/<base.branch> <review model> <review effort> <out> <rules.file> "<review.rules_heading>" <review.flags.<review agent> ...> > "<out>.out" 2>&1 &
    ```
@@ -37,15 +37,19 @@ Step 5 of [ship-features](SKILL.md). A `pr_open` report starts a round. Each rev
    - **Part of the rules.** A `Loaded only` line. A second run gives the same result. Write a `pause` with `review_failed` and the line.
    - **Each other cause.** Add 1 to `failed_reviews` of the pull request and run the review one more time with the next `<try>`. `round` does not change. After a second failed run, write a `pause` with `review_failed`.
 4. **Confirm the reviewer.** Run the model check of [Turns](SKILL.md#turns) with `models.reviewer` on `<out>.session.json`, and on each item of `threads` when it exists. The Codex adapter gives exit 70 when it cannot write `threads`, so a review without `threads` had one thread. A difference writes a `pause` with `reviewer_mismatch` and both values. Post no comment.
-5. **Read the verdict.** The priority of a finding is its `priority`. A finding with a null priority takes the priority of a `[P0]` to `[P3]` tag in its title, and a finding with neither counts as 1. A finding blocks when its priority is in `review.blocking` and it has no reply of **Real use**. The review approves the head when no finding blocks, and `verdict` is `correct` or each finding has a reply.
-
-   **Real use.** Before a finding goes to the sub session, check that its case happens in [real use](SKILL.md#real-use). A finding whose case does not happen, or happens very rarely, gets a reply. Add its title and the reason as one line to `<run directory>/slice-<id>/review-pr<number>-replies.md`. Add 1 to `replies` of the pull request. The reply goes to the pull request body at point 8, and not to the sub session. Point 2 copies the file into the history directory, so the next reviewer reads it. The Claude adapter also tells the reviewer to report only cases of real use. Codex takes the rules from `rules.file` and no prompt, so for Codex the replies file carries the rule.
+5. **Read the verdict.** First check each finding by **Real use** below. A finding with a reply is dismissed. It counts for nothing and goes in no message. The priority of a finding is its `priority`, else the `[P0]` to `[P3]` tag of its title, else 1. A finding blocks when it is not dismissed and its priority is in `review.blocking`. The review approves the head when no finding blocks, and `verdict` is `correct` or a finding was dismissed. This filter gives `approved`, `send` (the findings for a `REVIEW` message) and `follow_ups`. `<replies>` is the replies file, or `/dev/null` when it does not exist:
 
    ```bash
-   jq -r '.verdict, (.findings[] | "P\(.priority // "?") \(.title)")' <out>.review.json
+   jq --rawfile r "<replies>" --argjson b '<review.blocking>' '
+     [$r | split("\n")[] | select(. != "")] as $lines
+     | [.findings[] | select(.title as $t | any($lines[]; startswith($t)) | not)] as $open
+     | [$open[] | select((.priority // ((.title | capture("\\[P(?<n>[0-3])\\]") | .n | tonumber) // 1)) as $p | $b | index($p) != null)] as $block
+     | {approved: ($block == [] and (.verdict == "correct" or ($open | length) < (.findings | length))), send: (if $block == [] then $open else $block end), follow_ups: ($open - $block)}' "<out>.review.json"
    ```
 
-6. **Write the result.** Add 1 to `round` and set `try` to 0. Write `reviewed_sha`, `verdict`, and `approved_sha`: the head for an approved head, and null for each other head. Set `failed_reviews` to 0. Each SHA has 40 characters. Write `owner: orchestrator` and point 7 in `next`.
+   **Real use.** Before a finding goes to the sub session, check that its case happens in [real use](SKILL.md#real-use). A finding whose case does not happen, or happens very rarely, gets a reply. Add one line that starts with its exact title, then the reason, to `<run directory>/slice-<id>/review-pr<number>-replies.md`. Add 1 to `replies` of the pull request. The reply goes to the pull request body at point 8, and not to the sub session. Point 2 copies the file into the history directory, so the next reviewer reads it. The Claude adapter also tells the reviewer to report only cases of real use. Codex takes the rules from `rules.file` and no prompt, so for Codex the replies file carries the rule.
+
+6. **Write the result.** Add 1 to `round` and set `try` to 0. Write `reviewed_sha`, `verdict`, and `approved_sha`: the head when `approved` of point 5 is true, and null in each other case. Set `failed_reviews` to 0. Each SHA has 40 characters. Write `owner: orchestrator` and point 7 in `next`.
 7. **Post the review.** A stop can come after the comment, so post it only when no comment of `gh pr view <number> --json comments` has this heading with the same round and the same head:
 
    ```bash
@@ -55,8 +59,8 @@ Step 5 of [ship-features](SKILL.md). A `pr_open` report starts a round. Each rev
    ```
 
 8. **Act on the result.** First put each new reply of this round in the pull request body, under the line "Replies to the review", with `gh pr edit <number> --body-file`.
-   - **Approved.** Put each finding that does not block in the risk section of the pull request body, under the line "Follow-ups from the review", with `gh pr edit <number> --body-file`. Write the count to `follow_ups`. Go to step 6.
-   - **Not approved, fewer than `review.max_rounds` rounds after `cap_base`.** Send the `REVIEW` message with each blocking finding, and write `owner: sub_session`. When a mechanism got a blocking finding in the round before too, as its comment file shows, the message asks for a simpler design of that mechanism, not one more guard. When no finding blocks, send `explanation` and each finding. The sub session fixes, pushes and reports `pr_open`, and the next round starts at point 1.
+   - **Approved.** Put each finding of `follow_ups` of point 5 in the risk section of the pull request body, under the line "Follow-ups from the review", with `gh pr edit <number> --body-file`. Write the count to `follow_ups`. Go to step 6.
+   - **Not approved, fewer than `review.max_rounds` rounds after `cap_base`.** Send the `REVIEW` message with each finding of `send` of point 5, and write `owner: sub_session`. When a mechanism got a blocking finding in the round before too, as its comment file shows, the message asks for a simpler design of that mechanism, not one more guard. When no finding blocks, also send `explanation`. The sub session fixes, pushes and reports `pr_open`, and the next round starts at point 1.
    - **Not approved, at `review.max_rounds` rounds after `cap_base`.** Park the slice with `review_cap`.
 9. **Disputes.** The sub session can dispute a finding in its report. Follow the request or the input of the finding through the code. A true finding goes back with the proof. For a false finding, run the next round on the same head. A finding that the reviewer gives again parks the slice with `disputed_finding`, with both positions in `reason`.
 

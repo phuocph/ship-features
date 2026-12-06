@@ -89,7 +89,7 @@ Only the **Base** point of the [merge gate](#merge-gate) starts a rebase.
 Run this procedure for each merged pull request of a slice, also for a merge by the user. A repeat is safe, because it reads the state again.
 
 1. **Confirm.** `gh pr view <number> --json state,baseRefName,mergeCommit,autoMergeRequest`. The merge happened only when the state is `MERGED` and `mergeCommit` has a SHA. Then, when `baseRefName` is not `base.branch`, park the slice with `needs_user` and the base in `reason`. Else write `merged: true` and that `merge_sha`, with `owner: orchestrator` and "After the merge" in `next`. When the merge did not happen and `autoMergeRequest` is not null, run `gh pr merge <number> --disable-auto`. Then park the slice with `needs_user` and the state.
-2. **Waits.** With `ci.workflow`, wait for the runs of the merge as the rest of this section says. When they pass, or without `ci.workflow`, continue with [step 6](SKILL.md#6-finish-the-pull-request), also for a slice that is parked. Step 6 sends the `NEXT` message only after these waits passed.
+2. **Waits.** With `ci.workflow`, wait for the runs of the merge as the rest of this section says. Continue with [step 6](SKILL.md#6-finish-the-pull-request), also for a slice that is parked, when the waits pass, without `ci.workflow`, or with hammer on after a failed deploy that **Hammer on** wrote to `failures`. Step 6 then sends `NEXT` for the next pull request of the slice. Each other failure stops the whole run, as **Hammer off** and **Hammer on** say.
 
 **The `ci.workflow` run of the merge** is the push run of `gh run list --workflow "<ci.workflow>" --commit <merge_sha> --event push`.
 
