@@ -19,7 +19,7 @@ Read `{{rules.file}}` before you plan, and follow it in each step. Build the sli
 
 ## Setup
 
-Your worktree is `{{worktree}}`, on the branch `{{branch}}`, which starts at the tip of `{{base.remote}}/{{base.branch}}`. Stay on this branch and work only in this worktree.
+Your worktree is `{{worktree}}`, on the branch `{{branch}}`, which starts at the tip of `{{base.remote}}/{{base.branch}}`. Stay on this branch and work only in this worktree. The branch has no upstream. Push only with `git push {{base.remote}} HEAD:refs/heads/<branch>`, where `<branch>` is the branch of the current pull request, also when `{{rules.file}}` gives another push command.
 
 {{sub_session.setup, or "No setup."}}
 
@@ -62,7 +62,7 @@ Below these lines, give the evidence of the status:
 - `blocked`. What blocks you, what you tried, and the options with the one that you recommend. The report is your question.
 ```
 
-`{{workflow line}}` is "Follow the section "{{workflow}}" of `{{rules.file}}` from its start to the open pull request." With `workflow` null it is "Plan the slice, build it with tests, push the branch and open a pull request against `{{base.branch}}`. One pull request is one change that the code on the base branch survives."
+`{{workflow line}}` is "Follow the section "{{workflow}}" of `{{rules.file}}` from its start to the open pull request." With `workflow` null it is "Plan the slice, build it with tests, push the branch with `git push {{base.remote}} HEAD:refs/heads/{{branch}}` and open a pull request against `{{base.branch}}`. One pull request is one change that the code on the base branch survives."
 
 ## Replacement setup
 
@@ -80,7 +80,7 @@ Act on the pending message first.
 
 ## Later messages
 
-The first line says what the message is.
+The first line says what the message is. In a later message, `{{branch}}` is the branch of the current pull request.
 
 **Approval of a gate**
 
@@ -113,7 +113,7 @@ The full review is the last comment of the pull request, and the file {{path of 
 Fix each finding of this list:
 {{each blocking finding, word for word, with its file and lines}}
 
-For each finding of a logic defect or a data defect, write a test that fails, then write the fix. A fix that changes only style or markup gets a screenshot and no test. Run the tests and push. In the pull request body, change only the rows whose result the fix changes. Then report `pr_open` with the new `HEAD`. When a finding is false, say so in the report with the request or the input that proves it.
+For each finding of a logic defect or a data defect, write a test that fails, then write the fix. A fix that changes only style or markup gets a screenshot and no test. Run the tests and push with `git push {{base.remote}} HEAD:refs/heads/{{branch}}`. In the pull request body, change only the rows whose result the fix changes. Then report `pr_open` with the new `HEAD`. When a finding is false, say so in the report with the request or the input that proves it.
 ```
 
 **Head of the pull request**
@@ -123,7 +123,7 @@ HEAD: pull request {{number}} is not ready for a review.
 
 {{one line for each cause: "The head on GitHub is {{sha}}, and the head of your worktree is {{sha}}." or "Your worktree has changes to tracked files that no commit has: {{paths}}."}}
 
-Commit or discard each change, push, and report `pr_open` with the new `HEAD`.
+Commit or discard each change, push with `git push {{base.remote}} HEAD:refs/heads/{{branch}}`, and report `pr_open` with the new `HEAD`.
 ```
 
 **Failed checks**
@@ -133,17 +133,17 @@ CHECKS: pull request {{number}} has failed checks on head {{sha}}.
 
 {{the name of each failed check}}
 
-Fix the cause, push, and report `pr_open` with the new `HEAD`.
+Fix the cause, push with `git push {{base.remote}} HEAD:refs/heads/{{branch}}`, and report `pr_open` with the new `HEAD`.
 ```
 
 **Rebase**
 
-The rebase form is for a pull request without merge commits after its merge base. `{{approved_sha}}` is the head that the orchestrator saw on GitHub. The lease names it, so the push fails when someone else pushed to the branch, also when a fetch moved the remote-tracking ref. Both forms first check the local head, because a lease that names the approved head still lets a push drop that head when the worktree is on an older commit.
+The rebase form is for a pull request without merge commits after its merge base. `--reapply-cherry-picks` keeps a commit whose patch the base applied and then reverted. A plain rebase drops that commit and exits 0. The count shows a commit that the rebase dropped, for example a commit whose patch is still on the base. `{{approved_sha}}` is the head that the orchestrator saw on GitHub. The lease names it, so the push fails when someone else pushed to the branch, also when a fetch moved the remote-tracking ref. Both forms first check the local head, because a lease that names the approved head still lets a push drop that head when the worktree is on an older commit.
 
 ```markdown
 REBASE: the base branch moved. Pull request {{number}} must start from the new tip.
 
-First check that `git branch --show-current` prints `{{branch}}` and `git rev-parse HEAD` prints `{{approved_sha}}`. When one differs, change nothing and report `blocked` with both outputs. Then run `git fetch {{base.remote}} {{base.branch}}` and `git rebase {{base.remote}}/{{base.branch}}`. Resolve each conflict and run the tests. Push with `git push --force-with-lease=refs/heads/{{branch}}:{{approved_sha}} {{base.remote}} HEAD:refs/heads/{{branch}}`. When GitHub rejects the push, push nothing else, and report `blocked` with the output. Else report `pr_open` with the new `HEAD`. When a conflict changes what a commit does, say so in the report.
+First check that `git branch --show-current` prints `{{branch}}` and `git rev-parse HEAD` prints `{{approved_sha}}`. When one differs, change nothing and report `blocked` with both outputs. Then run `git fetch {{base.remote}} {{base.branch}}`, and count the commits of the branch with `git rev-list --count {{base.remote}}/{{base.branch}}..HEAD`. Run `git rebase --reapply-cherry-picks {{base.remote}}/{{base.branch}}`. Resolve each conflict and run the tests. Count the commits again with the same command. When the two counts differ, save the output of `git range-diff {{base.remote}}/{{base.branch}} {{approved_sha}} HEAD`, run `git reset --keep {{approved_sha}}`, push nothing, and report `blocked` with both counts and that output. Else push with `git push --force-with-lease=refs/heads/{{branch}}:{{approved_sha}} {{base.remote}} HEAD:refs/heads/{{branch}}`. When GitHub rejects the push, push nothing else, and report `blocked` with the output. Else report `pr_open` with the new `HEAD`. When a conflict changes what a commit does, say so in the report.
 ```
 
 The merge form is for a pull request with merge commits. A rebase drops the changes that a merge commit makes itself, so this form merges the base and rewrites no commit:
@@ -151,7 +151,7 @@ The merge form is for a pull request with merge commits. A rebase drops the chan
 ```markdown
 REBASE: the base branch moved. Pull request {{number}} must contain the new tip.
 
-First check that `git branch --show-current` prints `{{branch}}` and `git rev-parse HEAD` prints `{{approved_sha}}`. When one differs, change nothing and report `blocked` with both outputs. Then run `git fetch {{base.remote}} {{base.branch}}` and `git merge {{base.remote}}/{{base.branch}}`. Resolve each conflict, run the tests, and push without force. When GitHub rejects the push, report `blocked` with the output. Else report `pr_open` with the new `HEAD`. When a conflict changes what a commit does, say so in the report.
+First check that `git branch --show-current` prints `{{branch}}` and `git rev-parse HEAD` prints `{{approved_sha}}`. When one differs, change nothing and report `blocked` with both outputs. Then run `git fetch {{base.remote}} {{base.branch}}` and `git merge {{base.remote}}/{{base.branch}}`. Resolve each conflict, run the tests, and push without force with `git push {{base.remote}} HEAD:refs/heads/{{branch}}`. When GitHub rejects the push, report `blocked` with the output. Else report `pr_open` with the new `HEAD`. When a conflict changes what a commit does, say so in the report.
 ```
 
 **Next pull request**
@@ -159,7 +159,7 @@ First check that `git branch --show-current` prints `{{branch}}` and `git rev-pa
 ```markdown
 NEXT: pull request {{k}} of {{m}} of slice {{id}} is on `{{base.branch}}`.
 
-Run `git fetch {{base.remote}} {{base.branch}}` and `git switch -c {{branch}} {{base.remote}}/{{base.branch}}`. When one of the two fails, for example because the branch exists, change nothing and report `blocked` with the output. Else run the setup of your brief again, build pull request {{k + 1}} of the plan, and report `pr_open`.
+Run `git fetch {{base.remote}} {{base.branch}}` and `git switch --no-track -c {{branch}} {{base.remote}}/{{base.branch}}`. When one of the two fails, for example because the branch exists, change nothing and report `blocked` with the output. Else run the setup of your brief again, build pull request {{k + 1}} of the plan, push it only with `git push {{base.remote}} HEAD:refs/heads/{{branch}}`, and report `pr_open`.
 ```
 
 **Continue**

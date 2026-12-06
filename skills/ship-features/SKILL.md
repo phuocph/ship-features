@@ -134,7 +134,7 @@ A failed probe stops the run before a slice starts. The message names the role, 
 Take each `queued` slice in `order` while fewer than `limits.parallel` slices of this ledger are in flight. No other run changes the count.
 
 1. Write `owner: orchestrator` and the `next` "Step 2: start the sub session" to the ledger.
-2. Create the worktree: `git worktree add "<worktree_dir>/<run id>-<slice id>" -b <branch> <base.remote>/<base.branch>`. Git creates a branch only when it does not exist, so this fails when another run took the branch. Then park the slice with `needs_user` and name the branch. When the path exists from an earlier start of this run, use it. Write the path to `worktree`.
+2. Create the worktree: `git worktree add --no-track -b <branch> "<worktree_dir>/<run id>-<slice id>" <base.remote>/<base.branch>`. The branch has no upstream, so a plain `git push` has no destination. Git creates a branch only when it does not exist, so this fails when another run took the branch. Then park the slice with `needs_user` and name the branch. When the path exists from an earlier start of this run, use it. Write the path to `worktree`.
 3. `check sub <worktree>/<rules.file> <sub_session.flags.<agent> ...>` of the main adapter passes. A failure parks the slice with `needs_user`, with `problem` and `fix` of the check.
 4. Run `start` with the brief as [Turns](#turns) says. Write the status `planning` and `owner: sub_session`.
 
