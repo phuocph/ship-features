@@ -139,10 +139,6 @@
       ],
       "pattern": "^[0-9a-f]{40}$"
     },
-    "action": {
-      "type": "integer",
-      "minimum": 0
-    },
     "hammer": {
       "type": "boolean"
     },
@@ -682,7 +678,6 @@
     "probe_launch",
     "probe_path",
     "probe_head",
-    "action",
     "hammer",
     "config",
     "models",

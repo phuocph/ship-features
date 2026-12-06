@@ -8,16 +8,7 @@ Step 6 of [ship-features](SKILL.md). The run merges each approved pull request. 
 
 ## Actions on GitHub
 
-`gh pr merge`, `gh run rerun` and `gh workflow run` can start a merge or a deploy. The run starts each one only through the launcher, in this order:
-
-1. Add 1 to `action` of the ledger. The new value is the action number `<id>` of this launch, and no launch of the run gets it again. In the same ledger write, write `<action> issued <id> "<name>"` in `next`, for example `merge issued 7 "merge-12"`. The double quotes hold the whole name, also a name with spaces such as `dispatch-Deploy Production`. A name has no double quote and no `/`.
-2. Run the command through the launcher. `<name>` is `merge-<number>` for a merge, `rerun-<workflow run id>` for a rerun and `dispatch-<workflow>` for a dispatch. `<needs>` is `merge` for a merge and `hammer` for a rerun or a dispatch:
-
-   ```bash
-   sh <skill>/scripts/action.sh "<run directory>" "<name>" <needs> <id> gh <arguments ...>
-   ```
-
-The launcher writes its own pid and start to `<run directory>/action-<name>-<id>.pid`, so each launch has its own file. Then it reads the ledger. When no `next` of a slice has the words `issued <id> "<name>"`, the launch is old or names another action: it prints `superseded`, runs nothing and exits 3. A rerun or a dispatch also needs `hammer` true in the ledger. When it is false, the launcher prints `off`, runs nothing and exits 3. Exit 3 means that the action did not happen. Exit 70 means that it could not write the pid file or read the ledger, and it ran nothing. Else it runs the command with `exec`, so the pid of the file is the pid of `gh`. Resume, point 2, finds each action through these files.
+The run starts `gh pr merge` and, with hammer on, `gh run rerun`. It dispatches no workflow. Before each command, write the action and its target to `next`: `merge <number> at <approved_sha>` or `rerun <workflow run id> from attempt <attempt>`. Then run the command. A merge runs with `--match-head-commit <approved_sha>`, so a second try of the same merge changes nothing. A rerun runs only while `hammer` of the ledger is true. Resume, point 2, reads the outcome of each action from GitHub.
 
 ## Deploy state
 
@@ -49,7 +40,7 @@ The deploy read has no `--branch`, because GitHub records a `workflow_run` deplo
 
 Each path to a merge, and each `REBASE` message for a merge, goes through the whole gate from point 1. These paths are an approved review, the `pr_open` report after a rebase, a Resume, a `deploy_behind` slice whose production is current, and each wait inside the gate. Each pass reads each value again. No value of an earlier pass counts. Between the last read and the action, wait for nothing.
 
-**A merge of this run** is a merge of a pull request whose slice has `merge issued <id> "<name>"`, `merge checking <id> "<name>"` or merge point 9 in `next`. Point 8 writes `merge issued <id> "<name>"` before its command, so the ledger names each merge that this run can have started. A pass that starts while `next` is `merge issued <id> "<name>"` or `merge checking <id> "<name>"` keeps that `next` until point 2 reads the pull request. Each other merge is a merge of the user.
+**A merge of this run** is a merge of a pull request whose slice has `merge <number> at <approved_sha>` or merge point 9 in `next`. Point 8 writes `merge <number> at <approved_sha>` before its command, so the ledger names each merge that this run can have started. A pass that starts while `next` is `merge <number> at <approved_sha>` keeps that `next` until point 2 reads the pull request. Each other merge is a merge of the user.
 
 1. **Each approved pull request.** The merge points run for each approved pull request. The run has no merge option.
 2. **Pull request.** `gh pr view <number> --json state,baseRefName,headRefOid,autoMergeRequest,mergeCommit`.
@@ -82,7 +73,7 @@ Each path to a merge, and each `REBASE` message for a merge, goes through the wh
    - The output "no checks reported" passes only when the config has no `ci.workflow`. With `ci.workflow`, it is a failed check.
    - A pending check: wait with `gh pr checks <number> --watch` as [Turns](SKILL.md#turns) waits for a command, then start again at point 1.
    - Each other non-zero exit is a failed check. Send the `CHECKS` message and write `owner: sub_session`. The fix gives a new head and a new round.
-8. **Merge.** Write `merge issued <id> "merge-<number>" <approved_sha>` in `next`, with a new action number. Run `gh pr merge <number> --repo <host>/<repo> --<merge.method> --match-head-commit <approved_sha>` through the [launcher](#actions-on-github) with the name `merge-<number>` and the needs `merge`. Exit 3 goes to point 1. The command has no `--auto`. `--match-head-commit` takes the SHA of 40 characters, and GitHub merges only when the head is that SHA.
+8. **Merge.** Write `merge <number> at <approved_sha>` in `next`. Then run `gh pr merge <number> --repo <host>/<repo> --<merge.method> --match-head-commit <approved_sha>`. The command has no `--auto`. `--match-head-commit` takes the SHA of 40 characters, and GitHub merges only when the head is that SHA.
 
 After the merge:
 
@@ -123,13 +114,13 @@ gh run view <workflow run id> --json status,conclusion,headSha,url
 
 Without `deploy.workflow`, only the first row applies, and a passed `ci.workflow` run ends the wait.
 
-**Hammer off.** Read `hammer` of the ledger before each step of these waits. A Resume without `--hammer` wrote false before this point. When it is false, the waits only read GitHub. They run no `gh run rerun`, no `gh workflow run`, and no other command that can start `ci.workflow` or `deploy.workflow`. The launcher also refuses a rerun or a dispatch when the ledger has hammer off. A failed run then stops the whole run, as without `--hammer`.
+**Hammer off.** Read `hammer` of the ledger before each step of these waits. A Resume without `--hammer` wrote false before this point. When it is false, the waits only read GitHub. They run no `gh run rerun`, no `gh workflow run`, and no other command that can start `ci.workflow` or `deploy.workflow`. A failed run then stops the whole run, as without `--hammer`.
 
 **Without `--hammer`.** The next merge of the run starts only after the deploy passes. A failed run of `ci.workflow` or `deploy.workflow`, or a run that passes its limit, stops the whole run. Go to step 7 and put the failed run first in the report. The user decides the revert or the rollback.
 
 **With `--hammer`.**
 
-1. **`ci.workflow` fails.** Read `attempt` with `gh run view <workflow run id> --repo <host>/<repo> --json attempt`. Write `rerun issued <id> "rerun-<workflow run id>" attempt <attempt>` in `next`, with a new action number, and run `gh run rerun <workflow run id> --repo <host>/<repo> --failed` one time through the [launcher](#actions-on-github) with the name `rerun-<workflow run id>` and the needs `hammer`. Exit 3 handles the failure as without `--hammer`. Then wait again, because a test can be flaky. Only an attempt above the recorded one is the result of the rerun, so the wait loop reads `status,attempt`, and a status of an older attempt does not end the wait. A second failure, or a run that passes its limit, stops the whole run, because each later branch starts from a broken base.
+1. **`ci.workflow` fails.** Read `attempt` with `gh run view <workflow run id> --repo <host>/<repo> --json attempt`. Write `rerun <workflow run id> from attempt <attempt>` in `next`. Then run `gh run rerun <workflow run id> --repo <host>/<repo> --failed` one time. Then wait again, because a test can be flaky. Only an attempt above the recorded one is the result of the rerun, so the wait loop reads `status,attempt`, and a status of an older attempt does not end the wait. A second failure, or a run that passes its limit, stops the whole run, because each later branch starts from a broken base.
 2. **The deploy passes.** Write its run id to `cleared_by` of each record of `failures` that has none. The pass ships each earlier merge.
 3. **The deploy fails.** A deploy failed when its run ends with a conclusion other than `success` or `skipped`, when no deploy run starts inside its limit, or when the run passes its limit. Add one record to `failures` of the ledger with the slice, the pull request, the merge SHA, the run id and URL, the kind (`failed`, `not_started` or `time_limit`), the failed job and step from `gh run view <workflow run id> --json jobs`, the last 20 lines of `gh run view <workflow run id> --log-failed`, the cause in one sentence, and `unsure` for an unsure match. Then continue with the next merge and the next slice. The user starts the deploy again and decides each revert.
 

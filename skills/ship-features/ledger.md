@@ -10,7 +10,6 @@ The ledger of [ship-features](SKILL.md) is `run.json` in the run directory. [run
 └── runs/<run id>/
     ├── run.json                    the ledger
     ├── notice.txt                  the text of the last notice
-    ├── action-<name>-<id>.pid      the pid and start of launch <id>
     ├── probe-<k>-*                 the files of probe attempt k
     └── slice-<id>/
         ├── spec.md
@@ -30,7 +29,6 @@ Runs share no local state. Runs of one clone share the base branch on GitHub, th
 - `ended_at` is null while the run works. The orchestrator writes the time with the final report, after the end of each turn ([End of a run](SKILL.md#7-continue-or-stop)). Resume sets it to null again.
 - `orchestrator` has `agent`, `session_id` and `updated_at`. `session_id` is the session id that `self` of the main adapter printed. `updated_at` is the time of the last ledger write. A session with another id that reads the ledger leaves it alone, unless the call has `--run <id>`. A null id matches no session.
 - `probe` counts the probe attempts of the run. [Probes](SKILL.md#probes) adds 1 and writes the ledger before it creates the probe worktree. `probe_path` is null, or the canonical path of the probe worktree that exists now. `probe_head` is null, or the commit that the probe worktree should have as its `HEAD`: the base SHA of the add, then the probe commit. Probes writes both right after `git worktree add` passes, and `probe_head` again after the commit. At the end of the probe, passed or failed, the same process removes the worktree only when Git lists `probe_path` as detached with `HEAD` equal to `probe_head`, and the file `ship-features-probe` in the Git directory of that worktree has the line `<run id>.probe-<k>`. Else it names the path in its report. Then it sets both to null. A probe has no branch. Resume continues no probe attempt and removes no worktree. It names a `probe_path` that is not null in its report, for the user to check and remove, and sets `probe_path` and `probe_head` to null. `probe_launch` is null, or `{"out_prefix", "out_started"}` of the probe launch that runs now. The two launches of a probe run one after the other, so one record is enough. The end of its out prefix, `-review` or `-sub`, names the stage of the attempt.
-- `action` counts the launches of [deploy.md](deploy.md#actions-on-github). Each launch adds 1 and uses the new value as its action number. Preflight writes 0.
 - `failures` has one record for each failed deploy of a merge of this run, only with `--hammer`. [deploy.md](deploy.md#with---hammer) writes it.
 - `agent` is the main agent. It names the adapter of the orchestrator and of each sub session.
 - `pause` is null, or the reason why the whole run waits: `{"reason": "reviewer_quota", "slice": "order-export", "pr": 12, "since": "<time>", "detail": "<the reset time, or the two values that differ, or null>"}`.
@@ -79,7 +77,7 @@ A stop can come at each point of a turn, for example when an agent has no credit
 | `planning` | A `plan_ready` or `blocked` report is read, and no reply went out | `orchestrator` | The step of `next`: step 4, or step 3, point 3 |
 | `reviewing` | A `pr_open` report is read, and the ledger has no verdict for the head | `orchestrator` | Resume, point 3, on the review of `out_prefix`, then "Resume of a review" of [review.md](review.md) |
 | `reviewing` | The ledger has the verdict of the head, and the comment or the review message did not go out | `orchestrator` | Review point 7 |
-| `reviewing`, `building` | `next` names an action `issued <id> "<name>"` or `checking <id> "<name>"` | `orchestrator` | Resume, point 2. Its outcome goes to point 5 or point 10 |
+| `reviewing`, `building` | `next` names a merge or a rerun of [deploy.md](deploy.md#actions-on-github) | `orchestrator` | Resume, point 2. Its outcome goes to point 5 or point 10 |
 | `reviewing` | `approved_sha` equals the head | `orchestrator` | Resume, point 10. The merge gate runs again from point 1. No second review of this head starts |
 | `reviewing` | `next` is "send REBASE" | `orchestrator` | Resume, point 3, on the out prefix of `next`. `not_started` goes through the merge gate from point 1, which sends a new `REBASE` only when the tip still moved |
 | `building`, `reviewing` | A pull request is merged, and the result of its runs or the `NEXT` message is open | `orchestrator` | Resume, point 5, then the action of `next` |
