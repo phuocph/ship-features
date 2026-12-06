@@ -24,9 +24,11 @@ real_jq=$(command -v jq)
 mkdir -p "$tmp/bin"
 cat > "$tmp/bin/jq" << 'EOF'
 #!/bin/sh
-p=$(cut -d ' ' -f 1 "$STUB_PIDFILE" 2> /dev/null) q=$PPID
+read -r p s _ < "$STUB_PIDFILE" 2> /dev/null
+q=$PPID
 while [ "${q:-1}" -gt 1 ] && [ "$q" != "$p" ]; do q=$(ps -o ppid= -p "$q" | tr -d ' '); done
 [ -n "$p" ] && [ "$p" != "$STUB_STALE" ] && [ "$q" = "$p" ] || echo "at the mode read, the pid file names '$p' and not the launcher" >> "$STUB_LOG"
+[ -n "$p" ] && [ "$s" = "$(ps -o lstart= -p "$p" | tr -s ' ' '_' | sed 's/^_//; s/_$//')" ] || echo "at the mode read, the pid file has the start '$s' and not the start of process $p" >> "$STUB_LOG"
 exec "$STUB_JQ" "$@"
 EOF
 chmod +x "$tmp/bin/jq"
