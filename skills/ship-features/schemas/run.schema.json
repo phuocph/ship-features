@@ -129,9 +129,6 @@
       "type": "integer",
       "minimum": 0
     },
-    "merge": {
-      "type": "boolean"
-    },
     "hammer": {
       "type": "boolean"
     },
@@ -330,7 +327,6 @@
               "planning",
               "building",
               "reviewing",
-              "approved",
               "merged",
               "parked"
             ]
@@ -348,7 +344,6 @@
               "planning",
               "building",
               "reviewing",
-              "approved",
               null
             ]
           },
@@ -672,7 +667,6 @@
     "probe",
     "probe_launch",
     "action",
-    "merge",
     "hammer",
     "config",
     "models",
@@ -766,7 +760,6 @@
         },
         "merge": {
           "required": [
-            "enabled",
             "method",
             "user_items"
           ]

@@ -65,7 +65,6 @@ review:
   history_dir: tmp/review
 
 merge:
-  enabled: true
   method: squash
   user_items: Review guidelines
 

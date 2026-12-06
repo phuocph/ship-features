@@ -234,10 +234,6 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "enabled": {
-          "type": "boolean",
-          "default": true
-        },
         "method": {
           "enum": [
             "squash",

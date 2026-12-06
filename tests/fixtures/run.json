@@ -14,7 +14,6 @@
   "probe": 1,
   "probe_launch": null,
   "action": 3,
-  "merge": true,
   "hammer": false,
   "config": {
     "base": {
@@ -88,7 +87,6 @@
       "flags": {}
     },
     "merge": {
-      "enabled": true,
       "method": "squash",
       "user_items": null
     },

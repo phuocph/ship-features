@@ -2,6 +2,3 @@ sub_session:
   flags:
     claude: ["--permission-mode", "acceptEdits", "--allowedTools", "Bash(git:*),Bash(gh:*)"]
     codex: ["-c", "sandbox_mode=\"danger-full-access\"", "-c", "approval_policy=\"never\""]
-
-merge:
-  enabled: true
