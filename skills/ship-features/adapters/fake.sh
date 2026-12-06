@@ -43,8 +43,8 @@ case $verb in
   agent)
     [ "$case_name" = deaf ] && trap 'echo TERM >> "${SHIP_FEATURES_FAKE_TERM_LOG:-/dev/null}"' TERM
     input=$(cat)
-    jq -nc --arg c "$case_name" --arg i "$input" --arg d "$(pwd -P)" --argjson n "$(env | grep -c -E '^(CLAUDECODE|CLAUDE_CODE_SESSION_ID|CODEX_THREAD_ID)=')" \
-      '{type: "fake", case: $c, input: $i, cwd: $d, parent_session_vars: $n}'
+    jq -nc --arg c "$case_name" --arg i "$input" --arg d "$(pwd -P)" --arg h "${SHIP_FEATURES_REVIEW_HISTORY-}" --argjson n "$(env | grep -c -E '^(CLAUDECODE|CLAUDE_CODE_SESSION_ID|CODEX_THREAD_ID)=')" \
+      '{type: "fake", case: $c, input: $i, cwd: $d, review_history: $h, parent_session_vars: $n}'
     case $case_name in
       fail) echo "fake agent: the turn failed" >&2; exit 1 ;;
       limit) echo "fake agent: You have hit your usage limit. Try again at 18:00." >&2; exit 1 ;;

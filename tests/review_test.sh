@@ -34,7 +34,7 @@ prep() {
   [ "$(jq -r 'select(.type == "fake") | .cwd' "$out.events.jsonl")" = "$(cd "$wt" && pwd -P)" ] || fail "the reviewer did not run in the slice worktree: $(cat "$out.events.jsonl")"
 }
 prep
-grep -q 'SHIP_FEATURES_REVIEW_HISTORY=var/review nohup' "$tmp/block.sh" || fail "review.md point 2 does not give review.history_dir to the adapter"
+[ "$(jq -r 'select(.type == "fake") | .review_history' "$out.events.jsonl")" = var/review ] || fail "the reviewer did not get review.history_dir var/review: $(cat "$out.events.jsonl")"
 [ ! -e "$hist/old.md" ] || fail "the preparation kept a file of the old history directory"
 [ -z "$(ls -A "$hist")" ] || fail "the first round copied a file to the history directory: $(ls -A "$hist")"
 echo 'comment of round 0' > "$run/slice-s1/review-pr7-r0-t1.comment.md"
