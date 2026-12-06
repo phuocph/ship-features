@@ -29,7 +29,7 @@ The sub session takes the permission mode of the orchestrator chat. `sub_session
 On a user turn, after the ledger and the briefs are written, start one session for each slice that needs one, in the order of the ledger:
 
 - each `queued` slice with `session_id` null, also beyond `limits.parallel`
-- each `waiting` slice with `session_id` null whose slices in `needs` are all on the base branch or slices of this run. A slice that needs a slice outside the run gets no session, because this run never sends it `GO`.
+- each `waiting` slice with `session_id` null whose slices in `needs` are all on the base branch or slices of this run. A slice that needs a slice that is neither on the base branch nor in this run gets no session, because this run never sends it `GO`.
 - each slice parked with `needs_user` and the reason "no desktop session". It gets back the status of `parked_from`.
 
 So preflight point 8 writes a brief for each such `waiting` slice too, and step 6 writes no second brief for it. A session waits for `GO`, and the `GO` turn checks out the newest base, after the merges of the slices that it needs.
