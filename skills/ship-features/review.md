@@ -1,0 +1,61 @@
+# Review loop
+
+Step 5 of [ship-features](SKILL.md). A `pr_open` report starts a round. Each review that gives a verdict on a pull request head is one round. A pull request gets at most `review.max_rounds` rounds. The target is `review.target_rounds` rounds or fewer. Reviews of two pull requests can run at the same time.
+
+`<review agent>`, `<review model>` and `<review effort>` are `models.reviewer` of the ledger, with the requested values of the run. `<attempt>` is `round` plus 1. `<out>` is `<run directory>/slice-<id>/review-pr<number>-r<attempt>`.
+
+1. **Check the head.** Set the status `reviewing`. Run `gh pr view <number> --json state,baseRefName,headRefName,headRefOid`. A round starts on an open pull request to `base.branch` from the branch of the ledger, with a head that the worktree has and no failed check. Each other case starts no round:
+   - A closed pull request gets `closed: true` and parks the slice with `pr_closed`. A merged one gets the handling of Resume, point 2.
+   - `headRefOid` differs from `git -C <worktree> rev-parse HEAD`, or `git -C <worktree> status --porcelain --untracked-files=no` prints a line. Send the `HEAD` message.
+   - `gh pr checks <number>` shows a failed check. Send the `CHECKS` message.
+
+   Add 1 to `sent_back` of the pull request with each `HEAD` and `CHECKS` message, also in step 6. When `sent_back` is 3, send no message and park the slice with `needs_user`.
+2. **Run the review.** Prepare the worktree, then run the `review` verb as [Turns](SKILL.md#turns) says:
+
+   ```bash
+   cd <worktree>
+   [ "$(git rev-parse HEAD)" = "<head sha>" ] || exit 91
+   git fetch <base.remote> <base.branch> || exit 92
+   rm -rf <review.history_dir> && mkdir -p <review.history_dir>
+   cp <run directory>/slice-<id>/review-pr<number>-r*.comment.md <review.history_dir>/ 2> /dev/null
+   echo "<head sha>" > <out>.head
+   SHIP_FEATURES_REVIEW_HISTORY=<review.history_dir> nohup sh <skill>/adapters/<review agent>.sh review <worktree> <base.remote>/<base.branch> <review model> <review effort> <out> <rules.file> "<review.rules_heading>" <review.flags.<review agent> ...> > /dev/null 2>&1 &
+   ```
+
+   Git must ignore `review.history_dir` in the worktree. The comment of each earlier round goes there, and the reviewer reads it. Write `owner: orchestrator` and point 3 with `<out>` in `next`. An exit 91 or 92 of the preparation means that no review ran: go to point 1. After the same exit 2 times in a row, write a `pause` with `review_failed`.
+3. **Find a failed run.** A failed run is not a round. The run failed when one of these is true:
+   - `<out>.exit` is not 0.
+   - `<out>.review.json` does not exist.
+   - `<out>.errors` has a line that starts with `Loaded only`. The reviewer loaded only a part of `rules.file`.
+
+   Then find the cause:
+   - **Limit of the reviewer.** `limit` of `<out>.result.json` is true. Run no second review. Write a `pause` with `reviewer_quota`, with the reset time when `.log` or `.errors` has one.
+   - **Part of the rules.** A `Loaded only` line. A second run gives the same result. Write a `pause` with `review_failed` and the line.
+   - **Each other cause.** Add 1 to `failed_reviews` of the pull request and run the review one more time. After a second failed run, write a `pause` with `review_failed`.
+4. **Confirm the reviewer.** Compare `model` and `effort` of `<out>.session.json`, and each item of `threads` when it exists, with `models.reviewer`. A value that is not null and differs writes a `pause` with `reviewer_mismatch` and both values. Post no comment.
+5. **Read the verdict.** The priority of a finding is its `priority`. A finding with a null priority takes the priority of a `[P0]` to `[P3]` tag in its title, and a finding with neither counts as 1. A finding blocks when its priority is in `review.blocking`. The review approves the head when `verdict` is `correct` and no finding blocks.
+
+   ```bash
+   jq -r '.verdict, (.findings[] | "P\(.priority // "?") \(.title)")' <out>.review.json
+   ```
+
+6. **Write the result.** Add 1 to `round`. Write `reviewed_sha`, `verdict`, and `approved_sha`: the head for an approved head, and null for each other head. Set `failed_reviews` to 0. Each SHA has 40 characters. Write `owner: orchestrator` and point 7 in `next`.
+7. **Post the review.** A stop can come after the comment, so post it only when no comment of `gh pr view <number> --json comments` has this heading with the same round and the same head:
+
+   ```bash
+   { printf '### Review, round %s, head %s\n\nReviewer: %s, %s, effort %s. Verdict: %s.\n\n' "<attempt>" "<head sha>" "<review agent>" "<model of session.json>" "<effort of session.json>" "<verdict>"
+     jq -r '.explanation, "", (.findings[] | "- **\(.title)** (priority \(.priority // "from the title"), `\(.file):\(.start_line)-\(.end_line)`)\n\n  \(.body)\n")' <out>.review.json; } > <out>.comment.md
+   gh pr comment <number> --body-file <out>.comment.md
+   ```
+
+8. **Act on the result.**
+   - **Approved.** Put each finding that does not block in the risk section of the pull request body, under the line "Follow-ups from the review", with `gh pr edit <number> --body-file`. Write the count to `follow_ups`. Go to step 6.
+   - **Not approved, below `review.max_rounds`.** Send the `REVIEW` message with each blocking finding, and write `owner: sub_session`. When no finding blocks, send `explanation` and each finding. The sub session fixes, pushes and reports `pr_open`, and the next round starts at point 1.
+   - **Not approved, at `review.max_rounds`.** Park the slice with `review_cap`.
+9. **Disputes.** The sub session can dispute a finding in its report. Follow the request or the input of the finding through the code. A true finding goes back with the proof. For a false finding, run the next round on the same head. A finding that the reviewer gives again parks the slice with `disputed_finding`, with both positions in `reason`.
+
+**SHA lock.** A pull request is approved only while its head on GitHub equals `approved_sha`. Check this before each action of step 6. A different head starts a new round.
+
+**Resume of a review.** When `<out>.head` has the head, `<out>.exit` has 0 and `<out>.review.json` exists, an earlier turn ran this review: continue at point 3 with its files. When `<out>.pid` names a live process, the review runs: wait for `<out>.exit`. In each other case, run the review.
+
+Done when `approved_sha` equals the `headRefOid` of the pull request and each finding that does not block is in the pull request body, or the slice is parked or the run has a `pause`.
