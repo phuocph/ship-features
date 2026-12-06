@@ -16,11 +16,11 @@ Step 5 of [ship-features](SKILL.md). A `pr_open` report starts a round. Each rev
    cd "<worktree>" && [ "$(git rev-parse HEAD)" = "<head sha>" ] || exit 91
    git fetch <base.remote> <base.branch> || exit 92
    rm -rf "<review.history_dir>" && mkdir -p "<review.history_dir>" || exit 93
-   for f in <run directory>/slice-<id>/review-pr<number>-r*.comment.md; do [ ! -e "$f" ] || cp "$f" "<review.history_dir>/" || exit 94; done
+   for f in "<run directory>/slice-<id>"/review-pr<number>-r*.comment.md; do [ ! -e "$f" ] || cp "$f" "<review.history_dir>/" || exit 94; done
    r="<run directory>/slice-<id>/review-pr<number>-replies.md"
    [ ! -e "$r" ] || cp "$r" "<review.history_dir>/replies.md" || exit 94
-   echo "<head sha>" > <out>.head || exit 95
-   SHIP_FEATURES_REVIEW_HISTORY=<review.history_dir> nohup sh <skill>/adapters/<review agent>.sh review <worktree> <base.remote>/<base.branch> <review model> <review effort> <out> <rules.file> "<review.rules_heading>" <review.flags.<review agent> ...> > "<out>.out" 2>&1 &
+   echo "<head sha>" > "<out>.head" || exit 95
+   SHIP_FEATURES_REVIEW_HISTORY=<review.history_dir> nohup sh <skill>/adapters/<review agent>.sh review "<worktree>" <base.remote>/<base.branch> <review model> <review effort> "<out>" <rules.file> "<review.rules_heading>" <review.flags.<review agent> ...> > "<out>.out" 2>&1 &
    ```
 
    Git must ignore `review.history_dir` in the worktree. The directory belongs to the review. The preparation removes the directory with `rm -rf` on the path itself, never on a glob inside it. Then it copies the comment of each earlier round of this pull request, and the replies of **Real use** as `replies.md`. The first round copies nothing. Write `owner: orchestrator` and point 3 with `<out>` in `next`.
@@ -54,8 +54,8 @@ Step 5 of [ship-features](SKILL.md). A `pr_open` report starts a round. Each rev
 
    ```bash
    { printf '### Review, round %s, head %s\n\nReviewer: %s, %s, effort %s. Verdict: %s.\n\n' "<attempt>" "<head sha>" "<review agent>" "<model of session.json>" "<effort of session.json>" "<verdict>"
-     jq -r '.explanation, "", (.findings[] | "- **\(.title)** (priority \(.priority // "from the title"), `\(.file):\(.start_line)-\(.end_line)`)\n\n  \(.body)\n")' <out>.review.json; } > <out>.comment.md
-   gh pr comment <number> --body-file <out>.comment.md
+     jq -r '.explanation, "", (.findings[] | "- **\(.title)** (priority \(.priority // "from the title"), `\(.file):\(.start_line)-\(.end_line)`)\n\n  \(.body)\n")' "<out>.review.json"; } > "<out>.comment.md"
+   gh pr comment <number> --body-file "<out>.comment.md"
    ```
 
 8. **Act on the result.** First put each new reply of this round in the pull request body, under the line "Replies to the review", with `gh pr edit <number> --body-file`.

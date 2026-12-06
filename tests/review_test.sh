@@ -4,8 +4,8 @@ root=$(cd "$(dirname "$0")/.." && pwd)
 fail() { echo "  review_test: $*" >&2; exit 1; }
 tmp=$(cd "$(mktemp -d)" && pwd -P)
 trap 'rm -rf "$tmp"' EXIT
-main="$tmp/main" rel="../main.worktrees/r1-s1" run="$tmp/run"
-wt="$tmp/main.worktrees/r1-s1" hist="$tmp/main.worktrees/r1-s1/tmp/review"
+main="$tmp/My Shop" rel="../My Shop.worktrees/r1-s1" state_dir=tmp/ship-features
+run="$main/$state_dir/runs/r1" wt="$tmp/My Shop.worktrees/r1-s1" hist="$tmp/My Shop.worktrees/r1-s1/tmp/review"
 git init -q --bare "$tmp/origin.git" || fail "cannot create the origin"
 git init -q -b main "$main" || fail "cannot create the main checkout"
 git -C "$main" -c user.name=t -c user.email=t@example.com commit -q --allow-empty -m base || fail "cannot commit the base"
