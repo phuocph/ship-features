@@ -1,8 +1,11 @@
 #!/bin/sh
 
-. "${here:?}/../scripts/coord.sh"
+sf_failed=''
 
-sf_write_failed=''
+sf_usage() {
+  jq -nc --arg u "$1" '{result: "error", problem: $u}'
+  exit 64
+}
 
 sf_is_default() {
   case ${1:-} in ''|default) return 0 ;; *) return 1 ;; esac
@@ -24,107 +27,57 @@ sf_clear_session_env() {
 }
 
 sf_uuid() {
-  if command -v uuidgen > /dev/null; then
-    uuidgen | tr 'A-F' 'a-f'
-  elif [ -r /proc/sys/kernel/random/uuid ]; then
-    cat /proc/sys/kernel/random/uuid
-  else
-    od -An -N16 -tx1 /dev/urandom | tr -d ' \n' |
-      sed 's/^\(........\)\(....\).\(...\).\(...\)\(............\)$/\1-\2-4\3-a\4-\5/'
-  fi
+  od -An -N16 -tx1 /dev/urandom | tr -d ' \n' | sed 's/^\(........\)\(....\).\(...\).\(...\)\(............\)$/\1-\2-4\3-a\4-\5/'
+}
+
+sf_start_of() {
+  _st=$(ps -o lstart= -p "$1" 2> /dev/null | tr -s ' ' '_' | sed 's/^_//; s/_$//')
+  printf '%s' "${_st:--}"
+}
+
+sf_alive() {
+  [ -n "${1:-}" ] && [ "${2:--}" != - ] && [ "$(sf_start_of "$1")" = "$2" ]
 }
 
 sf_put() {
-  [ ! -d "$1" ] && { printf '%s\n' "$2" > "$1.tmp.$$" && mv "$1.tmp.$$" "$1"; } 2> /dev/null && return 0
-  rm -f "$1.tmp.$$"
-  sf_write_failed="$sf_write_failed $1"
+  [ ! -d "$1" ] && { printf '%s\n' "$2" > "$1.tmp" && mv "$1.tmp" "$1"; } 2> /dev/null && return 0
+  rm -f "$1.tmp" 2> /dev/null
+  sf_failed="$sf_failed $1"
   return 1
 }
 
 sf_note() {
-  printf '%s\n' "$2" >> "$1.errors" 2> /dev/null || sf_write_failed="$sf_write_failed $1.errors"
+  printf '%s\n' "$2" >> "$1.errors" 2> /dev/null || sf_failed="$sf_failed $1.errors"
 }
 
-sf_refuse() {
-  jq -nc --arg p "$1" --arg l "$2" --arg s "$3" '{result: "refused", out_prefix: $p, session_id: (if $s == "" then null else $s end), problem: $l}'
-  exit 75
-}
-
-sf_claim_alive() {
-  [ -s "$1.claim" ] || return 1
-  read -r _cpid _cstart < "$1.claim" || return 1
-  sf_alive "$_cpid" "$_cstart"
-}
-
-sf_prepare() {
-  _prefix=$1
-  mkdir -p "$(dirname "$_prefix")" 2> /dev/null || sf_storage "cannot create the directory of $_prefix"
-  for _ext in claim pid exit; do
-    [ -e "$_prefix.$_ext" ] && sf_refuse "$_prefix" "The out prefix $_prefix was used before. Each call needs a new out prefix." ""
-  done
-  printf '%s %s\n' "$$" "$(sf_proc_start $$)" > "$_prefix.claim.$$" 2> /dev/null || sf_storage "cannot write $_prefix.claim"
-  if ! ln "$_prefix.claim.$$" "$_prefix.claim" 2> /dev/null; then
-    rm -f "$_prefix.claim.$$"
-    sf_refuse "$_prefix" "Another call uses the out prefix $_prefix." ""
-  fi
-  rm -f "$_prefix.claim.$$"
+sf_begin() {
+  mkdir -p "$(dirname "$1")" 2> /dev/null || sf_failed="$sf_failed $(dirname "$1")"
   for _ext in errors log events.jsonl; do
-    : > "$_prefix.$_ext" 2> /dev/null || sf_storage "cannot write $_prefix.$_ext"
+    : > "$1.$_ext" 2> /dev/null || sf_failed="$sf_failed $1.$_ext"
   done
-}
-
-sf_session_claim() {
-  sf_ref_part "$1" || sf_refuse "$2" "The session id $1 is not valid." "$1"
-  sf_coord_init "$(dirname "$2")"
-  sf_session_ref="refs/ship-features/sessions/$1"
-  sf_session_blob=$(sf_blob "$(jq -nc --arg s "$1" --arg p "$2" '{session: $s, out_prefix: $p}')") || sf_storage "cannot write the session lease of $1"
-  sf_txn "create $sf_session_ref $sf_session_blob
-" && return 0
-  _old=$(sf_oid "$sf_session_ref") || sf_storage "session $1: $(sf_last_error)"
-  _prev=$(sf_read "$_old" | jq -r '.out_prefix // empty')
-  if [ -n "$_prev" ] && [ ! -e "$_prev.exit" ] && sf_claim_alive "$_prev"; then
-    sf_session_blob=''
-    sf_refuse "$2" "A turn of this session still runs: $_prev" "$1"
-  fi
-  sf_pause session
-  if ! sf_txn "update $sf_session_ref $sf_session_blob $_old
-"; then
-    sf_session_blob=''
-    sf_refuse "$2" "Another turn of this session started at the same time." "$1"
-  fi
-}
-
-sf_session_release() {
-  [ -n "${sf_session_blob:-}" ] || return 0
-  sf_txn "delete $sf_session_ref $sf_session_blob
-" || true
 }
 
 sf_run() {
   _prefix=$1
-  _session=$2
-  _input=$3
+  _input=$2
+  _dir=$3
   shift 3
-  "$@" < "$_input" > "$_prefix.events.jsonl" 2> "$_prefix.log" &
+  [ -z "$sf_failed" ] || return 70
+  (cd "$_dir" && exec "$@") < "$_input" > "$_prefix.events.jsonl" 2> "$_prefix.log" &
   _child=$!
-  sf_put "$_prefix.pid" "$_child ${_session:--} $(sf_proc_start "$_child")"
-  sf_now > "$_prefix.heartbeat" 2> /dev/null || sf_write_failed="$sf_write_failed $_prefix.heartbeat"
-  _beat=${SHIP_FEATURES_HEARTBEAT_SECONDS:-20}
-  while kill -0 "$_child" 2> /dev/null; do
-    _i=0
-    while [ "$_i" -lt "$_beat" ] && kill -0 "$_child" 2> /dev/null; do
-      sleep 1
-      _i=$((_i + 1))
-    done
-    if kill -0 "$_child" 2> /dev/null; then sf_now >> "$_prefix.heartbeat" 2> /dev/null; fi
-  done
+  if ! sf_put "$_prefix.pid" "$_child $(sf_start_of "$_child") $$ $(sf_start_of $$)"; then
+    kill "$_child" 2> /dev/null
+    wait "$_child"
+    return 70
+  fi
   wait "$_child"
+  _status=$?
+  [ "$_status" -ne 0 ] && [ -e "$_prefix.stop" ] && _status=143
+  return "$_status"
 }
 
-sf_limit_pattern='usage limit|usage_limit|rate limit|rate_limit|hit your limit|limit reached|limit will reset|try again at|quota|status: 429|status 429'
-
 sf_limit() {
-  if grep -E -i -q "$sf_limit_pattern" "$1.errors" "$1.log" 2> /dev/null; then echo true; else echo false; fi
+  if grep -E -i -q 'usage limit|usage_limit|rate limit|rate_limit|hit your limit|limit reached|limit will reset|try again at|quota|status:? 429' "$1.errors" "$1.log" 2> /dev/null; then echo true; else echo false; fi
 }
 
 sf_session_json() {
@@ -140,61 +93,39 @@ sf_requested() {
   for _file in "$(dirname "$1")"/*.session.json; do
     [ -f "$_file" ] || continue
     _value=$(jq -r --arg s "$2" --arg k "$3" 'select(.session_id == $s) | .requested[$k] // empty' "$_file" 2> /dev/null)
-    if [ -n "$_value" ]; then
-      printf '%s' "$_value"
-      return 0
-    fi
+    [ -n "$_value" ] && { printf '%s' "$_value"; return 0; }
   done
   return 0
 }
 
 sf_review_publish() {
-  _prefix=$1
-  _status=$2
-  if [ -s "$_prefix.review.json.tmp" ] && jq -e -f "${here:?}/../schemas/review.jq" "$_prefix.review.json.tmp" > /dev/null 2>&1; then
-    mv "$_prefix.review.json.tmp" "$_prefix.review.json" 2> /dev/null || sf_write_failed="$sf_write_failed $_prefix.review.json"
+  if [ -s "$1.review.json.tmp" ] && jq -e -f "${here:?}/../schemas/review.jq" "$1.review.json.tmp" > /dev/null 2>&1; then
+    mv "$1.review.json.tmp" "$1.review.json" 2> /dev/null || sf_failed="$sf_failed $1.review.json"
     return 0
   fi
-  if [ -s "$_prefix.review.json.tmp" ]; then
-    sf_note "$_prefix" "the review result breaks review.schema.json: $(head -c 400 "$_prefix.review.json.tmp")"
-  elif [ "$_status" -eq 0 ]; then
-    sf_note "$_prefix" "no review result"
+  if [ -s "$1.review.json.tmp" ]; then
+    sf_note "$1" "the review result breaks review.schema.json: $(head -c 400 "$1.review.json.tmp")"
+  elif [ "$2" -eq 0 ]; then
+    sf_note "$1" "no review result"
   fi
-  rm -f "$_prefix.review.json.tmp"
-}
-
-sf_result() {
-  if [ -s "$1.errors" ]; then _errors=$(wc -l < "$1.errors" | tr -d ' '); else _errors=0; fi
-  _session=null
-  [ -s "$1.session.json" ] && _session=$(jq -c . "$1.session.json" 2> /dev/null)
-  jq -nc --arg v "$2" --arg a "$4" --argjson x "$3" --argjson l "$(sf_limit "$1")" --argjson n "$_errors" \
-    --arg p "$1" --argjson s "${_session:-null}" '
-    {verb: $v, agent: $a, exit: $x, limit: $l, errors: $n, out_prefix: $p, session: $s}'
+  rm -f "$1.review.json.tmp"
+  return 1
 }
 
 sf_finish() {
   _prefix=$1
   _status=$2
-  _agent=$3
-  _verb=$4
-  if [ -n "$sf_write_failed" ]; then
-    echo "adapter: cannot write$sf_write_failed" >&2
-    sf_note "$_prefix" "adapter: cannot write$sf_write_failed"
-    _status=70
-  fi
-  _result=$(sf_result "$_prefix" "$_verb" "$_status" "$_agent")
-  if ! sf_put "$_prefix.result.json" "$_result"; then
-    _status=70
-    _result=$(printf '%s' "$_result" | jq -c '.exit = 70')
-    echo "adapter: cannot write $_prefix.result.json" >&2
-  fi
-  printf '%s\n' "$_result"
-  if ! sf_put "$_prefix.exit" "$_status"; then
-    echo "adapter: cannot write $_prefix.exit" >&2
-    sf_session_release
-    exit 70
-  fi
-  sf_session_release
+  [ -z "$sf_failed" ] || { sf_note "$_prefix" "adapter: cannot write$sf_failed"; _status=70; }
+  _errors=$(grep -c . "$_prefix.errors" 2> /dev/null)
+  _session=$(jq -c . "$_prefix.session.json" 2> /dev/null)
+  _result() {
+    jq -nc --arg v "$4" --arg a "$3" --argjson x "$_status" --argjson l "$(sf_limit "$_prefix")" --argjson n "${_errors:-0}" \
+      --arg p "$_prefix" --argjson s "${_session:-null}" --arg f "$sf_failed" '
+      {verb: $v, agent: $a, exit: $x, limit: $l, errors: $n, out_prefix: $p, session: $s, failed: ($f | split(" ") | map(select(. != "")))}'
+  }
+  sf_put "$_prefix.result.json" "$(_result "$@")" || _status=70
+  sf_put "$_prefix.exit" "$_status" || _status=70
+  _result "$@"
   exit "$_status"
 }
 
@@ -206,32 +137,28 @@ sf_fail_early() {
 
 sf_stop() {
   _prefix=$1
-  if [ -e "$_prefix.exit" ]; then
-    jq -nc --arg p "$_prefix" --argjson x "$(cat "$_prefix.exit" 2> /dev/null || echo null)" '{result: "ended", out_prefix: $p, exit: $x}'
-    return 0
-  fi
-  if [ ! -f "$_prefix.claim" ]; then
-    jq -nc --arg p "$_prefix" '{result: "absent", out_prefix: $p}'
-    return 0
-  fi
-  _owner=''
-  if [ -s "$_prefix.pid" ] && read -r _pid _owner _start < "$_prefix.pid" && sf_alive "$_pid" "$_start"; then
-    kill "$_pid" 2> /dev/null
-    _i=0
-    while sf_alive "$_pid" "$_start" && [ "$_i" -lt 10 ]; do sleep 1; _i=$((_i + 1)); done
-    sf_alive "$_pid" "$_start" && kill -9 "$_pid" 2> /dev/null
-  fi
+  : > "$_prefix.stop" 2> /dev/null || { jq -nc --arg p "$_prefix" '{result: "error", out_prefix: $p, problem: "cannot write the stop file"}'; return 70; }
   _i=0
-  while [ ! -e "$_prefix.exit" ] && sf_claim_alive "$_prefix" && [ "$_i" -lt 10 ]; do sleep 1; _i=$((_i + 1)); done
-  if [ ! -e "$_prefix.exit" ]; then
-    if sf_claim_alive "$_prefix"; then
-      jq -nc --arg p "$_prefix" '{result: "error", out_prefix: $p, problem: "The adapter process still runs and wrote no exit file."}'
-      return 70
-    fi
-    sf_note "$_prefix" "stopped: the adapter process ended before it wrote the exit file"
-    sf_put "$_prefix.exit" 143 || { jq -nc --arg p "$_prefix" '{result: "error", out_prefix: $p, problem: "cannot write the exit file"}'; return 70; }
+  while [ ! -s "$_prefix.pid" ] && [ ! -e "$_prefix.exit" ] && [ "$_i" -lt 120 ]; do sleep 1; _i=$((_i + 1)); done
+  if [ ! -s "$_prefix.pid" ] && [ ! -e "$_prefix.exit" ]; then
+    jq -nc --arg p "$_prefix" '{result: "absent", out_prefix: $p, problem: "No pid file after 120 seconds."}'
+    return 1
   fi
-  jq -nc --arg p "$_prefix" --arg s "$_owner" --argjson x "$(cat "$_prefix.exit")" '{result: "stopped", out_prefix: $p, session_id: $s, exit: $x}'
+  _pid='' _start=''
+  [ -s "$_prefix.pid" ] && read -r _pid _start _rest < "$_prefix.pid"
+  if ! sf_alive "$_pid" "$_start"; then
+    jq -nc --arg p "$_prefix" '{result: "ended", out_prefix: $p}'
+    return 0
+  fi
+  kill "$_pid" 2> /dev/null
+  _i=0
+  while sf_alive "$_pid" "$_start" && [ "$_i" -lt 30 ]; do sleep 1; _i=$((_i + 1)); done
+  sf_alive "$_pid" "$_start" && kill -9 "$_pid" 2> /dev/null && sleep 1
+  if sf_alive "$_pid" "$_start"; then
+    jq -nc --arg p "$_prefix" '{result: "error", out_prefix: $p, problem: "The agent still runs after KILL."}'
+    return 70
+  fi
+  jq -nc --arg p "$_prefix" '{result: "stopped", out_prefix: $p}'
 }
 
 sf_check_fail() {
@@ -242,4 +169,25 @@ sf_check_fail() {
 sf_check_pass() {
   jq -nc --arg a "$1" --arg r "$2" --arg d "$3" '{agent: $a, role: $r, ok: true, detail: $d}'
   exit 0
+}
+
+sf_main() {
+  _verb=$1
+  shift
+  case $_verb in
+    start)
+      [ $# -ge 5 ] || sf_usage "${usage:?}"
+      _wt=$(sf_abs "$1") _in=$(sf_abs "$2") _model=$3 _effort=$4 _prefix=$(sf_abs "$5")
+      shift 5
+      turn start "$(sf_uuid)" "$_wt" "$_in" "$_prefix" "$_model" "$_effort" "$@"
+      ;;
+    send)
+      [ $# -ge 4 ] || sf_usage "${usage:?}"
+      _session=$1 _wt=$(sf_abs "$2") _in=$(sf_abs "$3") _prefix=$(sf_abs "$4")
+      shift 4
+      turn send "$_session" "$_wt" "$_in" "$_prefix" "$(sf_requested "$_prefix" "$_session" model)" "$(sf_requested "$_prefix" "$_session" effort)" "$@"
+      ;;
+    stop) [ $# -eq 1 ] || sf_usage "${usage:?}"; sf_stop "$(sf_abs "$1")" ;;
+    *) sf_usage "${usage:?}" ;;
+  esac
 }

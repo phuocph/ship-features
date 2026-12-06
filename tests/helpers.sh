@@ -1,29 +1,17 @@
 #!/bin/sh
 
 skill="${root:?}/skills/ship-features"
-scripts="$skill/scripts"
-
-new_repo() {
-  git init -q -b main "$1"
-  git -C "$1" -c user.name=t -c user.email=t@example.com commit -q --allow-empty -m init
-}
-
-claim() {
-  sh "$scripts/run.sh" claim "${sd:?}" "$1" "$2" > /dev/null || fail "claim $1"
-  printf '{"run_id":"%s","ended_at":null,"slices":{}}\n' "$1" > "$sd/runs/$1/run.json"
-}
-
-end_run() {
-  printf '{"run_id":"%s","ended_at":"2026-12-06T10:00:00Z","slices":{}}\n' "$1" > "$sd/runs/$1/run.json"
-}
+export scripts="$skill/scripts"
 
 wait_for() {
   i=0
-  while [ ! -e "$1" ] && [ "$i" -lt 20 ]; do sleep 1; i=$((i + 1)); done
-  [ -e "$1" ] || fail "timeout while waiting for $1"
+  while [ ! -s "$1" ] && [ "$i" -lt 20 ]; do sleep 1; i=$((i + 1)); done
+  [ -s "$1" ] || fail "timeout while waiting for $1"
 }
 
-git_dir() { git -C "$sd" rev-parse --path-format=absolute --git-common-dir; }
+start_of() { ps -o lstart= -p "$1" | tr -s ' ' '_' | sed 's/^_//; s/_$//'; }
+
+gone() { ! kill -0 "$1" 2> /dev/null; }
 
 expect() {
   _got=$1

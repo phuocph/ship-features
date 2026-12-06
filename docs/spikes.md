@@ -88,6 +88,8 @@ Effect: a Codex orchestrator can call `wait.sh` with a long limit, but each 30 s
 
 ## Lock primitive
 
+Version 2 removed each lock, slot, lease and ref of this section. Runs share no local state now. The section stays as history.
+
 The first CI run of the pull request failed in `lock_test.sh` on `ubuntu-latest` (Ubuntu 26.04.1): two parallel `lock.sh acquire` calls of different runs both printed `"result":"acquired"`. Ubuntu ships `mkdir` of uutils coreutils since 25.10.
 
 A check of 200 rounds of two parallel calls on one path, in containers and on the Mac. Each cell counts the rounds in which both calls exited 0:
@@ -103,6 +105,58 @@ A second `mkdir x` after the first one ends exits 1 on uutils too, so the defect
 `lock.sh` and `slot.sh` now take a lock or a slot with `ln`. `link(2)` is one system call that fails when the path exists, and the file has the full owner JSON from the moment it exists. `set -C` also passed, but it creates the file empty and writes the owner after, so a reader can see a lock without an owner. `ln` into an existing directory creates the link inside the directory, so both scripts stop with exit 70 when a directory is at the path. With the old scripts, `lock_test.sh` and `slot_test.sh` fail in round 0 in `ubuntu:26.04`. With the new scripts, `tests/run.sh` passes 5 runs of 5 in `ubuntu:26.04` and in `ubuntu:24.04`, and 3 of 3 on macOS. CI runs the tests on `ubuntu-latest`, `ubuntu-24.04` and `macos-latest`.
 
 The first review of the pull request found more races of the files: a release or a break that removes the lock of the next owner, and locks in a `state_dir` that `--config` can move. The scripts now keep each lease, lock, slot, probe and session as a git ref under `refs/ship-features/` of the common git directory, and change it with one `git update-ref --stdin` transaction that names the old value. [ledger.md](../skills/ship-features/ledger.md#coordination) has the rules. Each test of a race holds one process at a named point with `SHIP_FEATURES_TEST_PAUSE_DIR`, runs the other process, and then lets the first one go on, so the order is the same in each run. Each test was proven once against a copy of the scripts with the guard removed, and failed there.
+
+## Mutation checks (version 2)
+
+Each row is one change to a scratch copy of `wait.sh` or of an adapter. W rows run `tests/wait_test.sh`. A rows run `tests/adapter_contract_test.sh`. Each of the 39 mutations makes its test fail. The last column names the first case that fails.
+
+| # | Mutation | First failing case |
+|---|---|---|
+| W1 | wait.sh never reports `done` | an exit file of 0 |
+| W2 | an exit of 143 is not `stopped` | an exit file of 143 |
+| W3 | wait.sh never reports `dead` | an agent and an adapter that both ended |
+| W4 | a live adapter shell does not count as live | a live adapter after its agent ended |
+| W5 | a live agent does not count as live | a live agent after its adapter shell died |
+| W6 | `sf_alive` ignores the start time | a pid whose start time is of another process |
+| W7 | wait.sh never reports `not_started` | no pid file 121 seconds after the start |
+| W8 | `not_started` comes before the grace ends | an exit file of 0 (see the note) |
+| W9 | wait.sh never reports `stalled` | no change in the worktree and the out files |
+| W10 | the stall check ignores the worktree | a file of the worktree changed |
+| W11 | the stall check ignores the out files | an out file changed |
+| W12 | stall minutes 0 still checks | an exit file of 0 (see the note) |
+| W13 | a turn younger than the stall minutes can stall | a turn younger than the stall minutes |
+| W14 | the limit ends 10 seconds late | a turn younger than the stall minutes (see the note) |
+| W15 | a missing worktree is not a usage error | the usage error cases |
+| A1 | `sf_run` gives the agent no input | start did not give the agent the prompt file |
+| A2 | codex start and send give no input | codex start did not give the agent the prompt file |
+| A3 | claude start and send give no input | claude start did not give the agent the prompt file |
+| A4 | claude send names another session | claude send did not name the session |
+| A5 | codex send names no session | codex send did not name the session |
+| A6 | stop sends no signal | stop |
+| A7 | stop does not wait for the pid file | stop before the pid file |
+| A8 | the exit status of the agent is lost | start fail |
+| A9 | the pid file names the adapter shell only | the pid file names the adapter shell, not the agent |
+| A10 | a failed write is not recorded | a failed write of session.json |
+| A11 | a failed pid write leaves the agent running | a failed write of the pid file |
+| A12 | a failed write of result.json keeps the exit status | a failed write of result.json |
+| A13 | a failed write of the exit file keeps the exit status | a failed write of exit |
+| A14 | the fake agent does not write the file of the prompt | the agent did not write the file that the prompt names |
+| A15 | the agent keeps the session variables of the parent | child sees the session variables of the parent |
+| A16 | claude `check sub` takes any flags | claude check sub without a permission flag |
+| A17 | codex `check sub` needs no approval policy | codex check sub without `approval_policy` |
+| A18 | codex `check review` takes any rules file | codex check review of `docs/AGENTS.md` |
+| A19 | codex `check` has no byte budget | codex check with an AGENTS.md larger than the budget |
+| A20 | codex `check` ignores `AGENTS.override.md` | codex check review with an override file |
+| A21 | an invalid review is published | a review with an invalid result |
+| A22 | a usage limit is never found | start limit |
+| A23 | send does not keep the requested model | send keeps the session and its model |
+| A24 | the agent runs outside the worktree | the agent did not run in the worktree |
+
+Notes:
+
+- W8 and W12 fail first at "an exit file of 0", because that case writes the exit file 2 seconds after the start. The cases "a new turn without a pid file" and "stall minutes 0" fail on the same mutation.
+- W14 fails at "a turn younger than the stall minutes", because the later limit lets that turn reach its stall minutes.
+- No test covers the KILL path of `stop`. It needs an agent that ignores TERM for 30 seconds.
 
 ## Real calls
 
