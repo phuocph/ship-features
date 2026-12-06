@@ -42,7 +42,7 @@
     "sub_session": {
       "setup": null,
       "rules": null,
-      "flags": { "claude": ["--permission-mode", "acceptEdits"] }
+      "flags": { "claude": ["--permission-mode", "acceptEdits", "--allowedTools", "Bash(git:*),Bash(gh:*)"] }
     },
     "protected_paths": ["AGENTS.md", "CLAUDE.md", ".claude/", ".ship-features.yml"],
     "review": {
