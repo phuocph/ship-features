@@ -6,7 +6,7 @@ tmp=$(cd "$(mktemp -d)" && pwd -P)
 trap 'rm -rf "$tmp"' EXIT
 main="$tmp/My Shop" worktree_dir="../My Shop.worktrees" state_dir=tmp/ship-features
 wt="$main/$worktree_dir/r1-s1" run="$main/$state_dir/runs/r1"
-hist="$wt/tmp/review" out="$run/slice-s1/review-pr7-r1-t1"
+hist="$wt/var/review" out="$run/slice-s1/review-pr7-r1-t1"
 git init -q --bare "$tmp/origin.git" || fail "cannot create the origin"
 git init -q -b main "$main" || fail "cannot create the main checkout"
 git -C "$main" -c user.name=t -c user.email=t@example.com commit -q --allow-empty -m base || fail "cannot commit the base"
@@ -15,11 +15,10 @@ git -C "$main" worktree add -q --detach "$wt" main || fail "cannot add the workt
 head=$(git -C "$wt" rev-parse HEAD)
 mkdir -p "$run/slice-s1" "$hist"
 echo stale > "$hist/old.md"
-echo 'comment of round 0' > "$run/slice-s1/review-pr7-r0-t1.comment.md"
 fence=$(printf '\140\140\140')
 block() {
   sed -n "/$1/,/$2/p" "$root/skills/ship-features/review.md" | sed -n "/^ *${fence}bash\$/,/^ *${fence}\$/p" | grep -v -e "$fence" | sed -e 's/^   //' \
-    -e "s|<worktree>|$wt|g" -e "s|<head sha>|$head|g" -e 's|<base.remote>|origin|g' -e 's|<base.branch>|main|g' -e 's|<review.history_dir>|tmp/review|g' \
+    -e "s|<worktree>|$wt|g" -e "s|<head sha>|$head|g" -e 's|<base.remote>|origin|g' -e 's|<base.branch>|main|g' -e 's|<review.history_dir>|var/review|g' \
     -e "s|<run directory>|$run|g" -e 's/<id>/s1/g' -e 's/<number>/7/g' -e "s|<out>|$3|g" -e 's/<review.blocking>/[0,1]/g' \
     -e 's/ <review.flags.<review agent> ...>//' -e "s|<skill>|$root/skills/ship-features|g" -e 's/<review agent>/fake/g' -e 's/<review model>/m/g' -e 's/<review effort>/e/g' \
     -e 's/<rules.file>/AGENTS.md/g' -e 's/<review.rules_heading>/## Review/g' > "$tmp/block.sh"
@@ -35,8 +34,12 @@ prep() {
   [ "$(jq -r 'select(.type == "fake") | .cwd' "$out.events.jsonl")" = "$(cd "$wt" && pwd -P)" ] || fail "the reviewer did not run in the slice worktree: $(cat "$out.events.jsonl")"
 }
 prep
-grep -q 'replies.md' "$tmp/block.sh" || fail "review.md point 2 copies no replies file"
+grep -q 'SHIP_FEATURES_REVIEW_HISTORY=var/review nohup' "$tmp/block.sh" || fail "review.md point 2 does not give review.history_dir to the adapter"
 [ ! -e "$hist/old.md" ] || fail "the preparation kept a file of the old history directory"
+[ -z "$(ls -A "$hist")" ] || fail "the first round copied a file to the history directory: $(ls -A "$hist")"
+echo 'comment of round 0' > "$run/slice-s1/review-pr7-r0-t1.comment.md"
+prep
+grep -q 'replies.md' "$tmp/block.sh" || fail "review.md point 2 copies no replies file"
 [ "$(cat "$hist/review-pr7-r0-t1.comment.md" 2> /dev/null)" = 'comment of round 0' ] || fail "the preparation did not copy the comment of round 0 to the history directory of the worktree"
 [ ! -e "$hist/replies.md" ] || fail "the preparation wrote replies.md without a replies file"
 printf '%s\n' '[P1] Symlink in the run directory. A run directory is never a link.' > "$run/slice-s1/review-pr7-replies.md"
@@ -59,4 +62,5 @@ verdict 3 incorrect "$p1,$p0" '[{"index": 0, "reason": "r"}]' '{"approved":false
 verdict 4 incorrect "$p2" '[]' '{"approved":false,"send":["[P2] A slow loop a.sh"],"follow_ups":["[P2] A slow loop"]}' "an incorrect verdict with an open P2 only"
 verdict 5 correct "$p1,$p1b" '[{"index": 1, "reason": "r"}]' '{"approved":false,"send":["[P1] Symlink in the run directory a.sh"],"follow_ups":[]}' "two findings with one title and one dismissal"
 verdict 6 correct "$tag" '[]' '{"approved":false,"send":["[P1] Tag only a.sh"],"follow_ups":[]}' "a P1 tag without a priority"
+verdict 7 correct "$p2" '[]' '{"approved":true,"send":["[P2] A slow loop a.sh"],"follow_ups":["[P2] A slow loop"]}' "a correct verdict with an open P2 only"
 exit 0
