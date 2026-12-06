@@ -79,15 +79,15 @@ This is how each step runs a turn of a sub session, a review or a probe. Each ve
    | `timeout` | The agent still runs | Wait again | Wait again |
    | `stalled` | No file of the worktree and no `<out prefix>.*` file changed for `limits.stall_minutes` | When `stall_notice` is not this out prefix, send the stall notice of step 7 and write the out prefix to `stall_notice`. Then wait again with the stall minutes 0, which turns the stall check off | The same as a turn |
    | `not_started` | The launch never ran | Do the action of `next` again with a new out prefix. A `REBASE` runs the [merge gate](deploy.md#merge-gate) first | Run the review again with the next `<try>` |
-   | `dead` | The agent ended without `.exit` | A failed turn, as the list below says | A failed run of point 3 of [review.md](review.md) |
-   | `stopped` | You stopped it | Do the action that stopped it. Without one, send `CONTINUE` with a new out prefix | Do the action that stopped it. Without one, run the next `<try>` of the same round |
+   | `dead` | The agent ended without `.exit` | A turn without a new report, as **No report** below says | A failed run of point 3 of [review.md](review.md) |
+   | `stopped` | You stopped it | Do the action that stopped it. Without one, send `CONTINUE` with a new out prefix, and add nothing to `no_report_turns` | Do the action that stopped it. Without one, run the next `<try>` of the same round |
    | `unknown` | A pid is alive, and `ps` cannot read its start | Run `wait.sh` again up to 3 times, 10 seconds apart. When each read gives `unknown`, change nothing, stop, and ask the user. Never act on it as on `dead` | The same as a turn |
 
    **Exit 70.** When `.exit` or the result in `<out prefix>.out` has the exit 70, the adapter could not write a file. Park the slice with `needs_user`, and name each file of `failed`.
 
 - A turn has no time limit.
 - Send a turn to a session only after the last turn of that session gave `done`, `stopped` or `dead`.
-- A turn with a non-zero exit and `limit: true` writes a `pause` with `agent_quota`. Each other failed turn gets one `CONTINUE` message with a new out prefix, then the park reason `no_report`.
+- **No report.** Each turn that ends without a new report adds 1 to `no_report_turns`. A failed turn and a `dead` turn are such turns. At 1, send `CONTINUE` with a new out prefix. At 2, park the slice with `no_report`. A turn with a non-zero exit and `limit: true` hit a usage limit. It adds nothing, and writes a `pause` with `agent_quota`.
 - **Model check.** After each turn and each review, compare `model` and `effort` of `<out prefix>.session.json` with the role in `models`. A value matches when it equals the value of `models`. A null value matches only a null value of `models`. A difference after a turn writes a `pause` with `session_model_mismatch`. [review.md](review.md) says what a difference after a review does.
 
 ## 1. Preflight
@@ -169,7 +169,7 @@ Done when the ledger has `worktree`, `out_prefix`, the status `planning` and `ow
    - `blocked` of a pull request with `base_sha` goes to [Rebase](deploy.md#rebase), point 3, of deploy.md.
    - Each other `blocked` gets a decision. A conflict with a settled decision, or a new question about the product, takes the option that is cheapest to change later. Write the answer to `answers` with the source `deferred` and send it. A failure of the machine takes its fix from `rules.file`. A blocker that only the user can remove parks the slice with `needs_user`.
 
-A turn that ends without a new report gets one `CONTINUE` message. A second such turn parks the slice with `no_report`.
+A turn that ends without a new report follows **No report** of [Turns](#turns).
 
 Done when `report_seen` equals the `REPORT` number, and the ledger has the next status or the park reason.
 
