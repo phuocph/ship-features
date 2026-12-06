@@ -233,6 +233,7 @@ Notes:
 - W14 fails at "a turn younger than the stall minutes", because the later limit lets that turn reach its stall minutes.
 - R25 passes on macOS, because `sh` of macOS does not exit when the redirect of `:` fails. dash exits there, so the adapter printed no result.
 - R14 and R15 use a `ps` that sleeps 2 seconds, so the adapter writes the pid file late.
+- R66, R68 and R70 used merge off. A later change removed the merge option. The launcher tests now reach exit 3 through hammer off or an old action number.
 - R35 to R47 fail at the exact argument lists of the stub CLI, which the test builds with a model, an effort and flags that are not the defaults.
 
 ## Real calls

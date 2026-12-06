@@ -1,6 +1,6 @@
 # Merge, deploy and hammer mode
 
-Step 6 of [ship-features](SKILL.md) with merge on. Without `ci.workflow`, a merge has no wait. Without `deploy.workflow`, the run has no deploy wait and no hammer mode. Preflight rejects `--hammer` without it, so the rerun of hammer mode and the deploy section of the final report run only with `deploy.workflow`. The config schema rejects `deploy.workflow` without `ci.workflow`, because the deploy of a merge is found through its `ci.workflow` run.
+Step 6 of [ship-features](SKILL.md). The run merges each approved pull request. It has no merge option. Without `ci.workflow`, a merge has no wait. Without `deploy.workflow`, the run has no deploy wait and no hammer mode. Preflight rejects `--hammer` without it, so the rerun of hammer mode and the deploy section of the final report run only with `deploy.workflow`. The config schema rejects `deploy.workflow` without `ci.workflow`, because the deploy of a merge is found through its `ci.workflow` run.
 
 `<base>` is `<base.remote>/<base.branch>`. No run keeps a record of the deploy. Each read asks GitHub.
 
@@ -17,7 +17,7 @@ Step 6 of [ship-features](SKILL.md) with merge on. Without `ci.workflow`, a merg
    sh <skill>/scripts/action.sh "<run directory>" "<name>" <needs> <id> gh <arguments ...>
    ```
 
-The launcher writes its own pid and start to `<run directory>/action-<name>-<id>.pid`, so each launch has its own file. Then it reads the ledger. When no `next` of a slice has the words `issued <id> "<name>"`, the launch is old or names another action: it prints `superseded`, runs nothing and exits 3. A merge needs merge on. A rerun or a dispatch needs merge on and hammer on. When the mode is off, it prints `off`, runs nothing and exits 3. Exit 3 means that the action did not happen. Exit 70 means that it could not write the pid file or read the ledger, and it ran nothing. Else it runs the command with `exec`, so the pid of the file is the pid of `gh`. Resume, point 2, finds each action through these files.
+The launcher writes its own pid and start to `<run directory>/action-<name>-<id>.pid`, so each launch has its own file. Then it reads the ledger. When no `next` of a slice has the words `issued <id> "<name>"`, the launch is old or names another action: it prints `superseded`, runs nothing and exits 3. A rerun or a dispatch also needs `hammer` true in the ledger. When it is false, the launcher prints `off`, runs nothing and exits 3. Exit 3 means that the action did not happen. Exit 70 means that it could not write the pid file or read the ledger, and it ran nothing. Else it runs the command with `exec`, so the pid of the file is the pid of `gh`. Resume, point 2, finds each action through these files.
 
 ## Deploy state
 
@@ -39,15 +39,15 @@ The deploy read has no `--branch`, because GitHub records a `workflow_run` deplo
 - **The production commit** is the `headSha` of the last push run of `ci.workflow` that ended before the newest passed deploy run started. When no deploy run passed, there is no production commit.
 - **A run that is not completed.** While an active deploy exists, or a push run of `ci.workflow` on the base has a `status` other than `completed`, wait for it with the limits of [After each merge](#after-each-merge), then read again. This holds for `queued`, `pending`, `waiting`, `requested`, `in_progress` and each status that this file does not name. GitHub shows a run that a `concurrency` group holds as `pending`. A user merge can start these runs.
 
-**Deploy check of preflight and Resume.** With merge on and `deploy.workflow`, read the deploy state. When the newest deploy run failed and the run has no `--hammer`, the run merges nothing onto a production that is behind. Stop, and name that run. With `--hammer`, name it in the message of preflight point 6 and continue.
+**Deploy check of preflight and Resume.** With `deploy.workflow`, read the deploy state. When the newest deploy run failed and the run has no `--hammer`, the run merges nothing onto a production that is behind. Stop, and name that run. With `--hammer`, name it in the message of preflight point 6 and continue.
 
 ## Merge gate
 
-Each path to a merge, and each `REBASE` message for a merge, goes through the whole gate from point 1. These paths are an approved review, the `pr_open` report after a rebase, a Resume, a `--merge` flag on an approved pull request, a `deploy_behind` slice whose production is current, and each wait inside the gate. Each pass reads each value again. No value of an earlier pass counts. Between the last read and the action, wait for nothing.
+Each path to a merge, and each `REBASE` message for a merge, goes through the whole gate from point 1. These paths are an approved review, the `pr_open` report after a rebase, a Resume, a `deploy_behind` slice whose production is current, and each wait inside the gate. Each pass reads each value again. No value of an earlier pass counts. Between the last read and the action, wait for nothing.
 
 **A merge of this run** is a merge of a pull request whose slice has `merge issued <id> "<name>"`, `merge checking <id> "<name>"` or merge point 9 in `next`. Point 8 writes `merge issued <id> "<name>"` before its command, so the ledger names each merge that this run can have started. A pass that starts while `next` is `merge issued <id> "<name>"` or `merge checking <id> "<name>"` keeps that `next` until point 2 reads the pull request. Each other merge is a merge of the user.
 
-1. **Mode.** Read `merge` of the ledger. A `--no-merge` of a Resume wrote it before this point. False: set the status `approved` as "Merge off" of step 6 says. When `base_sha` is set and the `REBASE` message did not go out, set `base_sha` to null. Merge nothing, and send no `REBASE`.
+1. **Each approved pull request.** The merge points run for each approved pull request. The run has no merge option.
 2. **Pull request.** `gh pr view <number> --json state,baseRefName,headRefOid,autoMergeRequest,mergeCommit`.
    - `MERGED`: a merge of this run goes to point 9. A merge of the user gets the handling of Resume, point 5.
    - `CLOSED`: write `closed: true`, and park the slice with `pr_closed`.
@@ -87,11 +87,11 @@ After the merge:
 
 The plugin deletes no branch. The repository setting "Automatically delete head branches" (`delete_branch_on_merge`) deletes the branch of a pull request that GitHub merged. Preflight reads it and names it in its message.
 
-Each merge with `deploy.workflow` deploys. The start of a run with merge on is the request of the user to merge and deploy each approved pull request.
+Each merge with `deploy.workflow` deploys. The start of a run is the request of the user to merge and deploy each approved pull request.
 
 ## Rebase
 
-Only merge point 6 starts a rebase, so the gate checked the mode before it.
+Only merge point 6 starts a rebase.
 
 1. In the worktree, `<old base>` is `git merge-base <tip> <approved_sha>`. The pull request has merge commits when `git rev-list --merges <old base>..<approved_sha>` prints a line. Write `base_sha` (`<old base>`), the `next` "send REBASE", and a new turn out prefix to the ledger, as [Turns](SKILL.md#turns), point 1, says. Send the `REBASE` message of [session-brief.md](session-brief.md) with `<approved_sha>`. Use the merge form when the pull request has merge commits, else the rebase form. Then write the `next` "compare the ranges after the pr_open report" and `owner: sub_session`.
 2. A `pr_open` report of a pull request with `base_sha` comes back here, not to a review round. `<new base>` is `git merge-base <base.remote>/<base.branch> <new head>` after a fetch. The shortcut applies only when neither `<base_sha>..<approved_sha>` nor `<new base>..<new head>` has a merge commit, because `git range-diff` leaves out merge commits. With the shortcut, run `git range-diff <base_sha>..<approved_sha> <new base>..<new head>` in the worktree. When each patch is the same (each line of the output has `=`), read `gh pr checks <number>` on the new head with the rules of merge point 7. Exit 0 passes. The output "no checks reported" passes only when the config has no `ci.workflow`. While a check is pending, wait with `gh pr checks <number> --watch` as [Turns](SKILL.md#turns) waits for a command, then run this point again from its start. When the checks pass, write the new head to `approved_sha`, set `base_sha` to null, and start the gate at point 1. Each other result is a failed check, and a failed check is one of the other cases. In each other case, set `base_sha` to null and start a new round at point 1 of [review.md](review.md).
@@ -119,7 +119,7 @@ gh run view <workflow run id> --json status,conclusion,headSha,url
 
 Without `deploy.workflow`, only the first row applies, and a passed `ci.workflow` run ends the wait.
 
-**Merge off.** Read `merge` of the ledger before each step of these waits. When it is false, the waits only read GitHub. They run no `gh run rerun`, no `gh workflow run`, and no other command that can start `ci.workflow` or `deploy.workflow`. The launcher also refuses each of these when the ledger has merge off. A failed run then stops the whole run, as without `--hammer`.
+**Hammer off.** Read `hammer` of the ledger before each step of these waits. A Resume without `--hammer` wrote false before this point. When it is false, the waits only read GitHub. They run no `gh run rerun`, no `gh workflow run`, and no other command that can start `ci.workflow` or `deploy.workflow`. The launcher also refuses a rerun or a dispatch when the ledger has hammer off. A failed run then stops the whole run, as without `--hammer`.
 
 **Without `--hammer`.** The next merge of the run starts only after the deploy passes. A failed run of `ci.workflow` or `deploy.workflow`, or a run that passes its limit, stops the whole run. Go to step 7 and put the failed run first in the report. The user decides the revert or the rollback.
 

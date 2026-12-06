@@ -34,7 +34,7 @@ Runs share no local state. Runs of one clone share the base branch on GitHub, th
 - `failures` has one record for each failed deploy of a merge of this run, only with `--hammer`. [deploy.md](deploy.md#with---hammer) writes it.
 - `agent` is the main agent. It names the adapter of the orchestrator and of each sub session.
 - `pause` is null, or the reason why the whole run waits: `{"reason": "reviewer_quota", "slice": "order-export", "pr": 12, "since": "<time>", "detail": "<the reset time, or the two values that differ, or null>"}`.
-- `merge` is `merge.enabled` of the config until `--merge` or `--no-merge` changes it. `hammer` is true only with `--hammer`.
+- `hammer` is true only with `--hammer`. A Resume writes it again from its own flags. The ledger has no merge mode, because each run merges.
 - `config` is the config with each default filled. Each step and each script reads the config from here, so no script reads YAML.
 - `models` has the three roles. Each has only `agent`, `model`, `effort` and `confirmed`. Preflight writes the requested values. For `orchestrator`, take these three values of the `self` result and `confirmed: false`. Its `session_id` goes to `orchestrator`. The probes write the reported values and set `confirmed: true`. A model flag of a later call sets `confirmed: false` for its role.
 - `order` is the build order. `requested` keeps the order of the user. Both hold slice ids.
@@ -45,7 +45,7 @@ Each slice of `slices` is keyed by its id, a slug of lowercase ASCII with hyphen
 
 - `spec` is the path of the spec copy in the run directory. `source` comes from the spec.
 - `parked_from` is the status before a park. A restart gives the slice this status when the park reasons name no other.
-- `owner` is `orchestrator` or `sub_session`, the side that owes the next action. It is null for a slice that is `waiting`, `parked`, `approved` or `merged`.
+- `owner` is `orchestrator` or `sub_session`, the side that owes the next action. It is null for a slice that is `waiting`, `parked` or `merged`.
 - `next` is the one action that the orchestrator does next for the slice, with its step and point. Write it as a full sentence, because a compaction can leave it as the only record.
 - `turn` is the number of the last turn of the sub session. `out_prefix` is the out prefix of the last turn or review, relative to the run directory, for example `slice-order-export/turn-3`. `out_started` is the time in epoch seconds of the ledger write that named the out prefix. Write all three, and `next` with the out prefix, before the adapter starts, so each stop point has the files of the turn. `stall_notice` is the out prefix that got the stall notice, or null.
 - `report_seen` is the `REPORT` number of the last report that the orchestrator handled. `no_report_turns` counts the turns in a row that ended without a new report. Each new report sets it to 0.
@@ -63,7 +63,6 @@ Each slice of `slices` is keyed by its id, a slug of lowercase ASCII with hyphen
 | `planning` | The sub session works on a gate |
 | `building` | Each gate that applies is approved, and no pull request is in review |
 | `reviewing` | A pull request is in the review loop or in the merge of [deploy.md](deploy.md) |
-| `approved` | The run has merge off, and the head of each open pull request equals its `approved_sha`. The user merges |
 | `merged` | Each pull request of the plan is on the base branch |
 | `parked` | The run stopped work on the slice. `reason` starts with a park reason |
 
@@ -81,10 +80,9 @@ A stop can come at each point of a turn, for example when an agent has no credit
 | `reviewing` | A `pr_open` report is read, and the ledger has no verdict for the head | `orchestrator` | Resume, point 3, on the review of `out_prefix`, then "Resume of a review" of [review.md](review.md) |
 | `reviewing` | The ledger has the verdict of the head, and the comment or the review message did not go out | `orchestrator` | Review point 7 |
 | `reviewing`, `building` | `next` names an action `issued <id> "<name>"` or `checking <id> "<name>"` | `orchestrator` | Resume, point 2. Its outcome goes to point 5 or point 10 |
-| `reviewing` | `approved_sha` equals the head, and the run has merge on | `orchestrator` | Resume, point 10. The merge gate runs again from point 1. No second review of this head starts |
-| `reviewing` | `next` is "send REBASE" | `orchestrator` | Resume, point 3, on the out prefix of `next`. `not_started` goes through the merge gate from point 1, which sends a new `REBASE` only when the mode is still on and the tip still moved |
+| `reviewing` | `approved_sha` equals the head | `orchestrator` | Resume, point 10. The merge gate runs again from point 1. No second review of this head starts |
+| `reviewing` | `next` is "send REBASE" | `orchestrator` | Resume, point 3, on the out prefix of `next`. `not_started` goes through the merge gate from point 1, which sends a new `REBASE` only when the tip still moved |
 | `building`, `reviewing` | A pull request is merged, and the result of its runs or the `NEXT` message is open | `orchestrator` | Resume, point 5, then the action of `next` |
-| `approved` | The user owes the merge, or a `--merge` | null | Resume, point 5 |
 | `parked` | The user owes a decision | null | Park reasons |
 | `waiting` | Nobody owes an action | null | Resume, point 8 |
 

@@ -51,7 +51,7 @@ sub_session:
 
 [config.md](skills/ship-features/config.md) is the reference of each key. [examples/](examples/) has a minimal config and the config of a Rails project that deploys with Kamal.
 
-**A run merges by default.** `merge.enabled` is true by default, so a run merges each approved pull request into the base branch. When the config has `deploy.workflow`, each merge also deploys. Set `merge.enabled: false` in the config, or call the skill with `--no-merge`, to leave each pull request open. The first line of the preflight message says whether the run merges.
+**A run merges.** A run merges each approved pull request into the base branch. When the config has `deploy.workflow`, each merge also deploys. The plugin has no merge option, so a user who wants no merge does not start a run. The first line of the preflight message says that the run merges and names `deploy.workflow`.
 
 **The plugin deletes no branch.** Turn on "Automatically delete head branches" in the settings of the repository on GitHub, so GitHub deletes the branch of each merged pull request. Preflight says whether the setting is on.
 

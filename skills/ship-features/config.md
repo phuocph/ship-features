@@ -10,7 +10,7 @@ sub_session:
     <agent>: ["<flag>", "<value>"]
 ```
 
-A run merges each approved pull request by default. Set `merge.enabled: false` to leave each pull request open for the user.
+A run merges each approved pull request. The plugin has no merge option.
 
 ## Keys
 
@@ -37,7 +37,6 @@ A run merges each approved pull request by default. Set `merge.enabled: false` t
 | `review.blocking` | `[0, 1]` | The priorities that block an approval |
 | `review.max_rounds`, `review.target_rounds` | 10, 3 | The cap and the target of rounds for one pull request |
 | `review.flags.<agent>` | the read-only flags of the adapter | The CLI flags of a review session |
-| `merge.enabled` | true | The run merges each approved pull request. `--merge` and `--no-merge` change it for one run. The first line of the preflight message says whether the run merges |
 | `merge.method` | `squash` | How the run merges: `squash`, `merge` or `rebase`. The plugin deletes no branch. Turn on "Automatically delete head branches" of the repository on GitHub to delete each merged branch |
 | `merge.user_items` | null | The name of the section of `rules.file` that lists what the user decides before a merge |
 | `ci.workflow`, `ci.limit_minutes` | null, 15 | The GitHub Actions workflow that runs on the base branch after a merge, and its time limit |
