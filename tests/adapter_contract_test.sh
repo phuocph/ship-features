@@ -330,9 +330,12 @@ for agent in claude codex; do
   jq -e --arg f "$q4.errors" '.failed | index($f)' "$tmp/out" > /dev/null || fail "$agent result does not name $q4.errors: $(cat "$tmp/out")"
 done
 jq -e '.model == "m-1"' "$run_dir/slice-cli/claude-review.session.json" > /dev/null || fail "claude review model"
-git -C "$wt" update-ref refs/remotes/upstream/release origin/main
+git -C "$wt" update-ref refs/remotes/upstream/release HEAD
+printf 'release diff line\n' > "$wt/c.txt"
+if ! { git -C "$wt" add c.txt && git -C "$wt" commit -qm 'Add c'; }; then fail "cannot commit in the worktree"; fi
 stubbed STUB_STDIN="$tmp/claude-review-2.in" SHIP_FEATURES_REVIEW_HISTORY=var/rounds sh "$skill/adapters/claude.sh" review "$wt" upstream/release m-x e-x "$run_dir/slice-cli/claude-review-2" docs/RULES.md '## Checks' > "$tmp/out" || fail "claude review with other inputs: $(cat "$tmp/out")"
-for want in 'git diff upstream/release...HEAD' 'the section "## Checks" of docs/RULES.md' 'each file in var/rounds'; do
+! grep -q -F -- '+probe diff line' "$tmp/claude-review-2.in" || fail "claude review with base upstream/release has the diff of origin/main"
+for want in 'git diff upstream/release...HEAD' 'the section "## Checks" of docs/RULES.md' 'each file in var/rounds' '+release diff line'; do
   grep -q -F -- "$want" "$tmp/claude-review-2.in" || fail "claude review prompt lacks: $want"
 done
 jq -e '.model == "gpt-a" and .effort == "high" and .threads == [{model: "gpt-a", effort: "high"}, {model: "gpt-b", effort: "low"}]' "$run_dir/slice-cli/codex-review.session.json" > /dev/null || fail "codex review threads: $(cat "$run_dir/slice-cli/codex-review.session.json")"
@@ -419,6 +422,7 @@ check 1 codex review AGENTS.md -s workspace-write
 check 1 codex review AGENTS.md --sandbox=workspace-write
 check 1 codex review AGENTS.md --full-auto
 check 1 codex review AGENTS.md --dangerously-bypass-approvals-and-sandbox
+check 1 codex review AGENTS.md --yolo
 mkdir -p docs && cp AGENTS.md docs/AGENTS.md
 check 1 codex review docs/AGENTS.md
 SHIP_FEATURES_CODEX_DOC_BYTES=10 SHIP_FEATURES_CODEX=$stub sh "$skill/adapters/codex.sh" check sub AGENTS.md --dangerously-bypass-approvals-and-sandbox > "$tmp/out"

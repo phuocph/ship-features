@@ -91,7 +91,7 @@ case $verb in
         case $1:${2:-} in -c:[!-]*=*) shift 2 ;; *) sf_check_fail codex sub "codex start or send does not take \"$1\" from sub_session.flags.codex." "After the permission options, give each flag as the pair -c <key>=<value>." ;; esac
       done
     fi
-    [ "$role" != review ] || for f in "$@"; do case $f in *sandbox_mode*) [ "$(printf '%s' "${f#*=}" | tr -d "\"' ")" = read-only ] ;; -s*|--sandbox*|--full-auto|--dangerously-bypass-approvals-and-sandbox) false ;; esac || sf_check_fail codex review "review.flags.codex has $f, and a Codex review runs with sandbox_mode read-only." "Remove $f from review.flags.codex."; done
+    [ "$role" != review ] || for f in "$@"; do case $f in *sandbox_mode*) [ "$(printf '%s' "${f#*=}" | tr -d "\"' ")" = read-only ] ;; -s*|--sandbox*|--full-auto|--dangerously-bypass-approvals-and-sandbox|--yolo) false ;; esac || sf_check_fail codex review "review.flags.codex has $f, and a Codex review runs with sandbox_mode read-only." "Remove $f from review.flags.codex."; done
     top=$(git -C "$(dirname "$rules")" rev-parse --show-toplevel 2> /dev/null)
     sub_dir=$(git -C "$(dirname "$rules")" rev-parse --show-prefix 2> /dev/null)
     if [ "$role" = review ] && { [ "$(basename "$rules")" != AGENTS.md ] || [ -z "$top" ] || [ -n "$sub_dir" ]; }; then
