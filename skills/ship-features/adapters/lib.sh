@@ -33,7 +33,7 @@ sf_uuid() {
 }
 
 sf_start_of() {
-  _st=$(ps -o stat= -o lstart= -p "$1" 2> /dev/null | grep -v '^ *Z' | tr -s ' ' '_' | sed 's/^_//; s/_$//; s/^[^_]*_//')
+  _st=$(TZ=UTC0 LC_ALL=C ps -o stat= -o lstart= -p "$1" 2> /dev/null | grep -v '^ *Z' | tr -s ' ' '_' | sed 's/^_//; s/_$//; s/^[^_]*_//')
   printf '%s' "${_st:--}"
 }
 

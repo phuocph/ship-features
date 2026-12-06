@@ -9,7 +9,7 @@ wait_for() {
   [ -s "$1" ] || fail "timeout while waiting for $1"
 }
 
-start_of() { ps -o lstart= -p "$1" | tr -s ' ' '_' | sed 's/^_//; s/_$//'; }
+start_of() { TZ=UTC0 LC_ALL=C ps -o lstart= -p "$1" | tr -s ' ' '_' | sed 's/^_//; s/_$//'; }
 
 gone() { ! kill -0 "$1" 2> /dev/null; }
 
