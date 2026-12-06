@@ -5,11 +5,11 @@
   "additionalProperties": false,
   "properties": {
     "version": {
-      "const": 2
+      "const": 3
     },
     "run_id": {
       "type": "string",
-      "pattern": "^[0-9]{8}-[0-9]{4}-[0-9a-f]{4}$"
+      "pattern": "^[0-9]{8}-[0-9]{4}-[0-9a-f]{8}$"
     },
     "started_at": {
       "type": "string"
@@ -20,11 +20,28 @@
         "null"
       ]
     },
-    "orchestrator_session": {
-      "type": [
-        "string",
-        "null"
-      ]
+    "orchestrator": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "agent",
+        "session_id",
+        "updated_at"
+      ],
+      "properties": {
+        "agent": {
+          "type": "string"
+        },
+        "session_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "updated_at": {
+          "type": "string"
+        }
+      }
     },
     "agent": {
       "type": "string"
@@ -47,7 +64,8 @@
                 "review_failed",
                 "reviewer_mismatch",
                 "session_model_mismatch",
-                "agent_quota"
+                "agent_quota",
+                "deploy_failed"
               ]
             },
             "slice": {
@@ -77,11 +95,9 @@
         }
       ]
     },
-    "watchdog_pid": {
-      "type": [
-        "integer",
-        "null"
-      ]
+    "probe": {
+      "type": "integer",
+      "minimum": 0
     },
     "merge": {
       "type": "boolean"
@@ -333,18 +349,24 @@
               "null"
             ]
           },
-          "slot": {
-            "type": [
-              "integer",
-              "null"
-            ],
-            "minimum": 1
-          },
           "turn": {
             "type": "integer",
             "minimum": 0
           },
           "out_prefix": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "out_started": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0
+          },
+          "stall_notice": {
             "type": [
               "string",
               "null"
@@ -416,6 +438,10 @@
                   "type": "integer",
                   "minimum": 0
                 },
+                "try": {
+                  "type": "integer",
+                  "minimum": 0
+                },
                 "reviewed_sha": {
                   "type": [
                     "string",
@@ -468,6 +494,7 @@
                 "url",
                 "branch",
                 "round",
+                "try",
                 "reviewed_sha",
                 "verdict",
                 "approved_sha",
@@ -493,9 +520,10 @@
           "branch",
           "worktree",
           "brief",
-          "slot",
           "turn",
           "out_prefix",
+          "out_started",
+          "stall_notice",
           "report_seen",
           "wanted_changes",
           "gates_passed",
@@ -506,6 +534,85 @@
           "prs"
         ]
       }
+    },
+    "failures": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "slice",
+          "pr",
+          "merge_sha",
+          "kind",
+          "workflow_run_id",
+          "workflow_run_url",
+          "cause",
+          "unsure",
+          "cleared_by"
+        ],
+        "properties": {
+          "slice": {
+            "type": "string"
+          },
+          "pr": {
+            "type": "integer"
+          },
+          "merge_sha": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{40}$"
+          },
+          "kind": {
+            "enum": [
+              "failed",
+              "not_started",
+              "time_limit"
+            ]
+          },
+          "workflow_run_id": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "workflow_run_url": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "job": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "step": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "log_tail": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "cause": {
+            "type": "string"
+          },
+          "unsure": {
+            "type": "boolean"
+          },
+          "cleared_by": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        }
+      }
     }
   },
   "required": [
@@ -513,10 +620,10 @@
     "run_id",
     "started_at",
     "ended_at",
-    "orchestrator_session",
+    "orchestrator",
     "agent",
     "pause",
-    "watchdog_pid",
+    "probe",
     "merge",
     "hammer",
     "config",
@@ -524,6 +631,7 @@
     "requested",
     "order",
     "answers",
-    "slices"
+    "slices",
+    "failures"
   ]
 }

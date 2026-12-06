@@ -355,7 +355,11 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "slots": {
+        "parallel": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "stall_minutes": {
           "type": "integer",
           "minimum": 1
         }
@@ -384,5 +388,43 @@
         }
       }
     }
-  }
+  },
+  "allOf": [
+    {
+      "if": {
+        "required": [
+          "deploy"
+        ],
+        "properties": {
+          "deploy": {
+            "required": [
+              "workflow"
+            ],
+            "properties": {
+              "workflow": {
+                "type": "string"
+              }
+            }
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "ci"
+        ],
+        "properties": {
+          "ci": {
+            "required": [
+              "workflow"
+            ],
+            "properties": {
+              "workflow": {
+                "type": "string"
+              }
+            }
+          }
+        }
+      }
+    }
+  ]
 }

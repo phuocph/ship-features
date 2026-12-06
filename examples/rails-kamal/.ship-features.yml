@@ -95,7 +95,8 @@ preflight:
       expect: exit_0
 
 limits:
-  slots: 2
+  parallel: 2
+  stall_minutes: 20
 
 notify:
   command: "osascript -e 'display notification \"{text}\" with title \"ship-features\"'"

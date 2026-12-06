@@ -1,14 +1,18 @@
 {
-  "version": 2,
-  "run_id": "20261206-0930-a3f1",
+  "version": 3,
+  "run_id": "20261206-0930-a3f1c2d4",
   "started_at": "2026-12-06T09:30:00Z",
   "ended_at": null,
-  "orchestrator_session": "6f1c2d3e-0000-4000-8000-000000000001",
+  "orchestrator": {
+    "agent": "claude",
+    "session_id": "6f1c2d3e-0000-4000-8000-000000000001",
+    "updated_at": "2026-12-06T10:42:00Z"
+  },
   "agent": "claude",
   "dry_run": false,
   "pause": null,
-  "watchdog_pid": 48213,
-  "merge": false,
+  "probe": 1,
+  "merge": true,
   "hammer": false,
   "config": {
     "base": {
@@ -83,7 +87,7 @@
       "flags": {}
     },
     "merge": {
-      "enabled": false,
+      "enabled": true,
       "method": "squash",
       "delete_branch": true,
       "user_items": null
@@ -102,7 +106,8 @@
       "commands": []
     },
     "limits": {
-      "slots": 2
+      "parallel": 2,
+      "stall_minutes": 20
     },
     "notify": {
       "command": null
@@ -160,11 +165,12 @@
       "next": "review.md, point 3: read the files of review-pr12-r2 when its .exit exists.",
       "session_id": "0b7e2c1a-0000-4000-8000-000000000002",
       "branch": "feature/order-export",
-      "worktree": "/work/shop.worktrees/20261206-0930-a3f1-order-export",
+      "worktree": "/work/shop.worktrees/20261206-0930-a3f1c2d4-order-export",
       "brief": "slice-order-export/brief.md",
-      "slot": 1,
       "turn": 3,
-      "out_prefix": "slice-order-export/review-pr12-r2",
+      "out_prefix": "slice-order-export/review-pr12-r2-t1",
+      "out_started": 1796552520,
+      "stall_notice": null,
       "report_seen": 3,
       "wanted_changes": [],
       "gates_passed": [
@@ -181,8 +187,9 @@
           "number": 12,
           "url": "https://github.com/example/shop/pull/12",
           "branch": "feature/order-export",
-          "base_sha": "1111111111111111111111111111111111111111",
+          "base_sha": null,
           "round": 1,
+          "try": 1,
           "reviewed_sha": "2222222222222222222222222222222222222222",
           "verdict": "incorrect",
           "approved_sha": null,
@@ -211,9 +218,10 @@
       "branch": "feature/order-filters",
       "worktree": null,
       "brief": null,
-      "slot": null,
       "turn": 0,
       "out_prefix": null,
+      "out_started": null,
+      "stall_notice": null,
       "report_seen": 0,
       "wanted_changes": [],
       "gates_passed": [],
@@ -223,5 +231,6 @@
       "pr_branches": [],
       "prs": []
     }
-  }
+  },
+  "failures": []
 }
