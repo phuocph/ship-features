@@ -15,5 +15,6 @@ expect failure "$failed,$feature" "a failed base run, then a newer passed run of
 expect failure "$feature,$failed,$(run main completed skipped 2026-12-01T12:00:00Z)" "a failed base run, then a newer skipped base run"
 expect failure "$failed,$(run main in_progress '' 2026-12-01T12:00:00Z)" "a failed base run, then an active base run"
 expect success "$failed,$(run main completed success 2026-12-01T12:00:00Z),$feature" "a failed base run, then a newer passed base run"
+expect failure "$(run main completed failure 2026-12-01T13:00:00Z),$(run main completed success 2026-12-01T12:00:00Z)" "a newer failed base run before an older passed base run"
 expect none "$feature" "only a run of another branch"
 expect none "" "an empty list"
