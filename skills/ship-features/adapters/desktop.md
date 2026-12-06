@@ -28,10 +28,11 @@ The sub session takes the permission mode of the orchestrator chat. `sub_session
 
 On a user turn, after the ledger and the briefs are written, start one session for each slice that needs one, in the order of the ledger:
 
-- each `queued` or `waiting` slice with `session_id` null, also beyond `limits.parallel`, whatever its dependencies are
+- each `queued` slice with `session_id` null, also beyond `limits.parallel`
+- each `waiting` slice with `session_id` null whose slices in `needs` are all on the base branch or slices of this run. A slice that needs a slice outside the run gets no session, because this run never sends it `GO`.
 - each slice parked with `needs_user` and the reason "no desktop session". It gets back the status of `parked_from`.
 
-So preflight point 8 writes a brief for each `waiting` slice too, and step 6 writes no second brief for it. A session waits for `GO`, and the `GO` turn checks out the newest base, after the merges of the slices that it needs.
+So preflight point 8 writes a brief for each such `waiting` slice too, and step 6 writes no second brief for it. A session waits for `GO`, and the `GO` turn checks out the newest base, after the merges of the slices that it needs.
 
 For each slice, run point 1 of [Turns](../SKILL.md#turns) for its first turn, then call `mcp__ccd_session__start_session` with these values:
 
@@ -45,7 +46,7 @@ Write the session id of the result to `session_id` and `owner: sub_session`. The
 
 The first turn only writes the report with `REPORT: 1` and `STATUS: waiting`, and ends. After the last start of the turn, wait for each first turn as **Order of a turn** says, with `report_seen` 0. A `waiting` report sets `report_seen` to 1, `owner: orchestrator`, and the `next` "Step 2: Go". The slice keeps its status. A `queued` slice is then ready for **Go**, and a `waiting` slice is ready when step 6 gives it the status `queued`. Each other report goes to step 3 as **Read** says.
 
-**No session on another turn.** A turn that is not a user turn needs a new session only when a session is gone before its `GO` message. Then park the slice with `needs_user` and the reason "no desktop session". While the run lives, the notice asks the user to type any message in the orchestrator chat. That turn is a user turn, and the start step starts the missing sessions. When step 7 ends the run first, the final report asks for a Resume, as for each other `needs_user` slice. A slice whose session is gone after its `GO` message parks with `needs_user` and names the session, because its work is in the worktree of that session. The runner has no replacement session.
+**No session on another turn.** A turn that is not a user turn needs a new session only when a session is gone before its `GO` message, or when a slice that needs a slice outside the run becomes `queued`. Then park the slice with `needs_user` and the reason "no desktop session". While the run lives, the notice asks the user to type any message in the orchestrator chat. That turn is a user turn, and the start step starts the missing sessions. When step 7 ends the run first, the final report asks for a Resume, as for each other `needs_user` slice. A slice whose session is gone after its `GO` message parks with `needs_user` and names the session, because its work is in the worktree of that session. The runner has no replacement session.
 
 ## Go
 
