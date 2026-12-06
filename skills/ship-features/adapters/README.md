@@ -34,9 +34,9 @@ A verb that runs an agent writes these files. The directory of the out prefix is
 | File | Content |
 |---|---|
 | `<out prefix>.pid` | `<pid> <session id>` of the agent process, written when it starts. The session id is `-` while it is unknown |
-| `<out prefix>.heartbeat` | One time stamp every heartbeat interval while the agent runs |
-| `<out prefix>.log` | The standard error of the agent |
-| `<out prefix>.events.jsonl` | The standard output of the agent |
+| `<out prefix>.heartbeat` | One time stamp right after `.pid` is written, then one more after each heartbeat interval while the agent runs |
+| `<out prefix>.log` | The standard error of the agent. Created empty before the agent starts |
+| `<out prefix>.events.jsonl` | The standard output of the agent. Created empty before the agent starts |
 | `<out prefix>.session.json` | `agent`, `session_id`, `model`, `effort`, `source` and `requested`. `model` and `effort` are the values that the agent reports, not the values of the call. `source.model` and `source.effort` say where each value came from. A value that the agent does not report is null. `codex.sh` adds `threads`, one model and effort for each thread of a review |
 | `<out prefix>.errors` | One line for each error of the agent. Empty after a clean run |
 | `<out prefix>.review.json` | `review` only, and only when the agent gave a valid verdict. The shape is [review.schema.json](../schemas/review.schema.json) |

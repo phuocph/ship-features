@@ -33,6 +33,8 @@ sf_prepare() {
   rm -f "$_prefix.pid" "$_prefix.heartbeat" "$_prefix.log" "$_prefix.events.jsonl" "$_prefix.session.json" \
     "$_prefix.errors" "$_prefix.review.json" "$_prefix.result.json" "$_prefix.exit"
   : > "$_prefix.errors"
+  : > "$_prefix.log"
+  : > "$_prefix.events.jsonl"
 }
 
 sf_run() {
@@ -43,14 +45,15 @@ sf_run() {
   "$@" < "$_input" > "$_prefix.events.jsonl" 2> "$_prefix.log" &
   _child=$!
   printf '%s %s\n' "$_child" "${_session:--}" > "$_prefix.pid"
+  sf_now > "$_prefix.heartbeat"
   _beat=${SHIP_FEATURES_HEARTBEAT_SECONDS:-20}
   while kill -0 "$_child" 2> /dev/null; do
-    sf_now >> "$_prefix.heartbeat"
     _i=0
     while [ "$_i" -lt "$_beat" ] && kill -0 "$_child" 2> /dev/null; do
       sleep 1
       _i=$((_i + 1))
     done
+    if kill -0 "$_child" 2> /dev/null; then sf_now >> "$_prefix.heartbeat"; fi
   done
   wait "$_child"
 }
