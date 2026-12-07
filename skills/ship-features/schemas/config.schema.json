@@ -233,6 +233,27 @@
               "type": "string"
             }
           }
+        },
+        "agent": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "pattern": "^[a-z][a-z0-9-]*$"
+        },
+        "model": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "minLength": 1
+        },
+        "effort": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "minLength": 1
         }
       }
     },
@@ -424,6 +445,53 @@
             ],
             "properties": {
               "workflow": {
+                "type": "string"
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "required": [
+          "review"
+        ],
+        "properties": {
+          "review": {
+            "anyOf": [
+              {
+                "required": [
+                  "model"
+                ],
+                "properties": {
+                  "model": {
+                    "type": "string"
+                  }
+                }
+              },
+              {
+                "required": [
+                  "effort"
+                ],
+                "properties": {
+                  "effort": {
+                    "type": "string"
+                  }
+                }
+              }
+            ]
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "review": {
+            "required": [
+              "agent"
+            ],
+            "properties": {
+              "agent": {
                 "type": "string"
               }
             }

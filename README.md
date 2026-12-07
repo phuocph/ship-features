@@ -1,6 +1,6 @@
 # ship-features
 
-Status: 0.3, not proven by a full run.
+Status: 0.4, not proven by a full run.
 
 A plugin for Claude Code and Codex. It builds a list of slices of a product while the user is away. One orchestrator session starts one headless sub session for each slice, approves its plan, sends each pull request to a reviewer agent until it is approved, and can merge and wait for CI and deploy.
 
@@ -38,7 +38,7 @@ Call it with `$ship-features:check`, `$ship-features:ship-features <spec path or
 
 **A run merges each approved pull request.** See [Config](#config) before the first run.
 
-Each tool needs `git`, `gh` (signed in), `jq` and a POSIX `sh`. The reviewer agent can differ from the main agent, and then its CLI must be signed in too.
+Each tool needs `git`, `gh` (signed in), `jq` and a POSIX `sh`. The reviewer agent can differ from the main agent, and then its CLI must be signed in too. Set it with `review.agent` of the config, or with `--review-agent` for one call.
 
 ## What a project needs
 
@@ -85,7 +85,7 @@ The run itself sends nothing else. The ledger, the logs and the reports stay in 
 
 ## Status
 
-0.3, not proven by a full run. "Not proven by a run" in [SKILL.md](skills/ship-features/SKILL.md) lists what no run has proven yet. [docs/spikes.md](docs/spikes.md) has the results of the checks of each agent CLI.
+0.4, not proven by a full run. "Not proven by a run" in [SKILL.md](skills/ship-features/SKILL.md) lists what no run has proven yet. [docs/spikes.md](docs/spikes.md) has the results of the checks of each agent CLI.
 
 ## License
 

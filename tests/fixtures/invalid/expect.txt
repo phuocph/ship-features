@@ -3,3 +3,5 @@ review-no-priority.json	$.findings[0]: 'priority' is a required property
 review-priority-fraction.json	$.findings[0].priority: 1.5 is not of type
 review-priority-range.json	$.findings[0].priority: 4 is greater than the maximum of 3
 review-start-line.json	$.findings[0].start_line: 0 is less than the minimum of 1
+config-model-without-agent.json	$.review: 'agent' is a required property
+config-effort-without-agent.json	$.review: 'agent' is a required property

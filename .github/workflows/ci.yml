@@ -35,7 +35,7 @@ jobs:
           done < tests/fixtures/run-cases.txt
           for f in "$cases"/*.json; do
             n=${f##*/}
-            case $n in review-*) schema=review ;; *) schema=run ;; esac
+            case $n in review-*) schema=review ;; config-*) schema=config ;; *) schema=run ;; esac
             want=$(awk -F "$tab" -v n="$n" '$1 == n { print $2 }' "$cases/expect.txt")
             if [ -z "$want" ]; then echo "no expected error for $n"; status=1; continue; fi
             if ! jq -e 'type == "object"' "$f" > /dev/null 2>&1; then echo "$n is not one JSON object"; status=1; continue; fi
