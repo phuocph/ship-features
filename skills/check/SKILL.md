@@ -11,15 +11,28 @@ Arguments: `$ARGUMENTS`. When this line shows the literal text `$ARGUMENTS`, tak
 
 Tell the user what this repository needs to run [ship-features](../ship-features/SKILL.md). Add each missing item that this skill can make, in the working tree only. Report each other item with its fix. Start no agent, make no worktree, write no run directory and no ledger, and run no probe. Commit nothing and push nothing. The default mode reads no code of the project. `--full` also reads the project and drafts content for it, as [Full mode](#full-mode) says.
 
+
 [config.md](../ship-features/config.md) has each key and its default. `<host>` and `<repo>` are as **GitHub repository** of [State](../ship-features/SKILL.md#state) says. `<ref>` is `<base.remote>/<base.branch>`. The main agent and the reviewer come from `--agent` and `--review-agent` by the [Roles](../ship-features/SKILL.md#roles) table, so each row checks the CLI that the run uses with the same flags.
+
+## Base copy
+
+A run reads the config and `rules.file` from the base branch, and cuts each slice worktree from it. So the checks of these files read a copy of `<ref>`. At the start of step 3, make a temporary directory with `mktemp -d`, run `git init -q` in it, and write these files of `<ref>` to the same paths in it:
+
+- `rules.file`, or an empty file when `<ref>` has no `rules.file`.
+- `AGENTS.md`, or an empty file when `<ref>` has none.
+- `AGENTS.override.md`, when `<ref>` has it.
+- `.gitignore` of the root and of each parent folder of `review.history_dir`, when `<ref>` has it.
+
+The directory is a Git root, because the Codex adapter needs `AGENTS.md` at the root of a repository. Delete it at the end of step 5.
 
 ## Setup items
 
-These are the items that this skill can add. A run reads the config and `rules.file` from the base branch, so each of these items has a test in the working tree and a test on the base branch:
+These are the items that this skill can add. Each of these items has a test in the working tree and a test on the base branch:
 
 | Item | In the working tree | On the base branch |
 |---|---|---|
 | `.ship-features.yml` | The file exists in the main checkout | `git show <ref>:.ship-features.yml` passes |
+| Ignore rule of `review.history_dir` | `git check-ignore -q <review.history_dir>/` passes in the main checkout | The same command passes in the base copy |
 | Section `review.rules_heading` | `rules.file` of the main checkout has the heading | `rules.file` of `<ref>` has the heading |
 | With `--full`, each other section of **Rules sections** of step 3 | `rules.file` of the main checkout has the heading | `rules.file` of `<ref>` has the heading |
 
@@ -31,7 +44,19 @@ Each of these items gets one result:
 
 With `--config <file>`, the config item is that file. It is `ok` when it exists, because the run reads it with the same flag.
 
-A run reads the ignore rules in the main checkout, as point 2 of [Preflight](../ship-features/SKILL.md#1-preflight) does. So the ignore rule of `state_dir` is `ok` when `git check-ignore -q <state_dir>/` passes in the main checkout, and the ignore rule of `review.history_dir` is `ok` when `git check-ignore -q <review.history_dir>/` passes. The paths end in `/`, so Git tests them as directories also when they do not exist. Else step 4 adds the rule, and the result is `added`.
+A run reads the ignore rule of `state_dir` in the main checkout, as point 2 of [Preflight](../ship-features/SKILL.md#1-preflight) does. So it is `ok` when `git check-ignore -q <state_dir>/` passes in the main checkout. Else step 4 adds the rule, and the result is `added`. Each ignore path ends in `/`, so Git tests it as a directory also when it does not exist.
+
+## Workflow evidence
+
+GitHub already ran the workflows of the base, so each workflow check reads the run history and no workflow file:
+
+| Check | Evidence | Requirement |
+|---|---|---|
+| CI on base pushes | `gh run list --repo <host>/<repo> --workflow "<ci.workflow>" --branch <base.branch> --event push --limit 1 --json databaseId` has a run | `ci.workflow` runs on each push to `base.branch` |
+| CI on pull requests | The checks of the last merged pull request to the base include a check with `workflow` equal to the name of `ci.workflow`. Read the number with `gh pr list --repo <host>/<repo> --state merged --base <base.branch> --limit 1 --json number`, then the checks with `gh pr checks <number> --repo <host>/<repo> --json workflow` | `ci.workflow` runs on each pull request to `base.branch` |
+| Deploy after CI | `gh run list --repo <host>/<repo> --workflow "<deploy.workflow>" --event workflow_run --limit 1 --json databaseId` has a run | `deploy.workflow` runs on `workflow_run` of `ci.workflow` with `completed` |
+
+The deploy read has no `--branch`, because GitHub records a `workflow_run` run on the default branch, as [deploy.md](../ship-features/deploy.md) says. A check with no run gives `unknown`, with the fix "confirm by hand" and its requirement.
 
 ## Full mode
 
@@ -50,32 +75,34 @@ With `--full`, do each step of the default mode. Before step 4, read the project
 ## Steps
 
 1. **Title.** Run the Title step of [desktop.md](../ship-features/adapters/desktop.md) with the name `check <repo name>`.
-2. **Config.** Without `--config` and without `.ship-features.yml` in the main checkout, first resolve `base.branch` with `gh repo view <host>/<repo> --json defaultBranchRef --jq .defaultBranchRef.name`, with `base.remote` `origin`. Then run `git fetch <base.remote> <base.branch>`, so each test of the base branch reads the newest base. Then read the config:
-   - With `--config`, or when the base branch has `.ship-features.yml`, run point 1 of [Preflight](../ship-features/SKILL.md#1-preflight).
+2. **Config.** Read `base.remote` and `base.branch` from the `--config` file, or else from `.ship-features.yml` of the main checkout, with the defaults `origin` and `main`, as point 1 of [Preflight](../ship-features/SKILL.md#1-preflight) does. When neither file exists, `base.remote` is `origin`, and `base.branch` is the default branch of `gh repo view <host>/<repo> --json defaultBranchRef --jq .defaultBranchRef.name`. Then run `git fetch <base.remote> <base.branch>`, so each test of the base branch reads the newest base. Then read the config:
+   - With `--config`, or when the base branch has `.ship-features.yml`, run point 1 of Preflight.
    - When only the working tree has `.ship-features.yml`, read it as with `--config`.
    - When neither has it, add it as step 4 says, then read it as with `--config`.
 
    Skip the hammer check and the run directory of point 1. A config that the schema rejects is the row `config` with the key and the error, and the skill continues with each check that does not need the config.
-3. **Checks.** Run each check of point 2 of [Preflight](../ship-features/SKILL.md#1-preflight), as with `--dry-run`. Each failure is a row, and the skill continues. Write no `models` and no `orchestrator`. The `state_dir` check of point 2 is the row of its setup item. Then run these checks:
+3. **Checks.** Make the [base copy](#base-copy). Run each check of point 2 of [Preflight](../ship-features/SKILL.md#1-preflight), as with `--dry-run`. Each failure is a row, and the skill continues. Write no `models` and no `orchestrator`. The `state_dir` check of point 2 is the row of its setup item. Then run these checks:
    - **Setup items.** The tests of [Setup items](#setup-items) for each item.
    - **Rules sections.** `rules.file` on the base branch has a heading for each other section that the config names: `workflow`, `merge.user_items`, and `branch.rule` when it is a section name and not a pattern with `<`. With `--full`, these sections are setup items, and their rows come from the setup item tests.
    - **Files.** `backlog.file` and `spec.commit_to` exist on the base branch when the config names them.
-   - **Workflows.** Only for each key that the config sets. `ci.workflow` and `deploy.workflow` each match the name or the file name of one workflow of `gh workflow list --repo <host>/<repo> --json name,path`. Name the cause in the row of each check that fails.
-     - **CI trigger.** The file of `ci.workflow` has a `push` trigger that runs for `base.branch` by its `branches` and `branches-ignore`, with no `paths` and no `paths-ignore`. Else the run waits after a merge for a push run that GitHub never starts.
-     - **Deploy trigger.** The file of `deploy.workflow` has a `workflow_run` trigger with the name of `ci.workflow` in `workflows`, `completed` in `types`, and `base.branch` in `branches`, as [config.md](../ship-features/config.md) and [deploy.md](../ship-features/deploy.md) need. Else the run cannot match a deploy run to its merge.
-     - **PR checks.** A file of `.github/workflows/` has a `pull_request` trigger that runs for `base.branch` by its `branches` and `branches-ignore`. Else the pull requests of a run get no checks, and with `ci.workflow` the merge gate rejects each of them.
+   - **Workflows.** Only for each key that the config sets. `ci.workflow` and `deploy.workflow` each match the name or the file name of one workflow of `gh workflow list --repo <host>/<repo> --json name,path`. Then the checks of [Workflow evidence](#workflow-evidence) for that key.
    - **Merge method.** `gh api --hostname <host> repos/<repo> --jq '{squash: .allow_squash_merge, merge: .allow_merge_commit, rebase: .allow_rebase_merge}'` has `true` for `merge.method`.
 4. **Add.** Add each setup item with neither test passing, in the working tree. Never overwrite a file or a section that exists.
-   - `.ship-features.yml`: write `base.branch` with the branch of step 2. Set `ci.workflow` only to the one workflow of `.github/workflows/` that passes the CI trigger check of step 3, and only when the PR checks check passes. Set `deploy.workflow` only to the one workflow that passes the deploy trigger check with that CI workflow. When more than one workflow fits, or none fits, leave the key out and name the candidates in the report. Write no `sub_session.flags`, so the user chooses the permissions.
+   - `.ship-features.yml`: write `base.branch` with the branch of step 2. Set `ci.workflow` only to the one workflow of `gh workflow list` with the evidence of both CI checks of [Workflow evidence](#workflow-evidence). Set `deploy.workflow` only to the one other workflow with the evidence of the deploy check, and only when `ci.workflow` is set. When more than one workflow has the evidence, or none has it, leave the key out and name the candidates in the report. Write no `sub_session.flags`, so the user chooses the permissions.
    - `.gitignore`: add the line `/<state_dir>/` or `/<review.history_dir>/` for each of these items.
    - `rules.file`: add [review-section.md](review-section.md) at the end of the file, with `{{review.rules_heading}}` filled, or each draft of [Full mode](#full-mode). Create the file when it does not exist.
-5. **Agent CLIs.** A run checks the CLIs in worktrees of the base branch, so these checks read `rules.file` of `<ref>` and never the main checkout. Make a temporary directory with `mktemp -d` and run `git init -q` in it. Write `rules.file` of `<ref>` to the same path in it, or an empty file when `<ref>` has no `rules.file`. Copy `AGENTS.override.md` of `<ref>` to its root when `<ref>` has it. In that directory, `check review "<temp>/<rules.file>" <review.flags.<reviewer agent> ...>` of the adapter of the reviewer passes. With the runner `cli`, `check sub "<temp>/<rules.file>" <sub_session.flags.<main agent> ...>` of the adapter of the main agent passes too. With the runner `desktop`, step 3 already ran the check step of the runner. Then delete the temporary directory. The directory is a Git root, because the Codex adapter needs `AGENTS.md` at the root of a repository.
+5. **Agent CLIs.** These checks read the base copy and never the main checkout. Run each one in the base copy:
+   - **Sign-in.** For the reviewer agent, and with the runner `cli` also for the main agent, `check review "<base copy>/AGENTS.md"` of its adapter with no flags passes. The review role needs no flags, so this row tests the CLI and its sign-in.
+   - **Reviewer.** `check review "<base copy>/<rules.file>" <review.flags.<reviewer agent> ...>` of the adapter of the reviewer passes.
+   - **Permission flags.** With the runner `cli`, `check sub "<base copy>/<rules.file>" <sub_session.flags.<main agent> ...>` of the adapter of the main agent passes. With the runner `desktop`, step 3 already ran the check step of the runner, and this row is not in the report.
+
+   Then delete the base copy.
 6. **Report.** One message in `report.language`. First one table, with one row for each check and each setup item:
 
    | Item | Result | Fix |
    |---|---|---|
-   | The check or the file | `ok`, `added`, `drafted`, `not on base` or `missing` | For `not on base` and `missing`, the exact command or setting that fixes it |
+   | The check or the file | `ok`, `added`, `drafted`, `not on base`, `unknown` or `missing` | For `not on base`, `unknown` and `missing`, the exact command or setting that fixes it |
 
-   A fix that only the user can make is exact, for example `gh auth login --hostname <host>`, `claude auth login`, `codex login`, or "Settings, General, Automatically delete head branches" on GitHub. A `missing` key of the config names the key and the line to add. With the runner `cli`, `sub_session.flags.<main agent>` is `missing` until the user sets it, and the fix links the permission flags of [adapters/README.md](../ship-features/adapters/README.md#permission-flags). Below the table, list each added file. With `--full`, then list each key that the project did not show, and the suggestions of [Full mode](#full-mode). Say that the user reads each draft before the commit. Say that the user reviews these changes and commits them through the normal pull request flow of the project, because `ship-features` reads the config and `rules.file` from the base branch.
+   A fix that only the user can make is exact, for example `gh auth login --hostname <host>`, `claude auth login`, `codex login`, or "Settings, General, Automatically delete head branches" on GitHub. A `missing` key of the config names the key and the line to add. With the runner `cli`, the row **Permission flags** is `missing` until the user sets `sub_session.flags.<main agent>`, and the fix links the permission flags of [adapters/README.md](../ship-features/adapters/README.md#permission-flags). Below the table, list each added file. With `--full`, then list each key that the project did not show, and the suggestions of [Full mode](#full-mode). Say that the user reads each draft before the commit. Say that the user reviews these changes and commits them through the normal pull request flow of the project, because `ship-features` reads the config and `rules.file` from the base branch.
 
 Done when the report has one row for each check of steps 3 and 5, and each added file is in the working tree and in the list.
