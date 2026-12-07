@@ -42,7 +42,7 @@ Each tool needs `git`, `gh` (signed in), `jq` and a POSIX `sh`. The reviewer age
 
 ## What a project needs
 
-Run `check` first. It checks each item of this list, adds `.ship-features.yml`, the `.gitignore` lines and the review section of `rules.file` when they are missing, and reports the rest with the fix. The config that it adds has no permission flags, so with the runner `cli` you add `sub_session.flags`. It commits nothing. Run it again while the setup pull request is open, and it reports each item that is not on the base branch yet.
+Run `check` first. It checks each item of this list, adds `.ship-features.yml`, the `.gitignore` lines and the review section of `rules.file` when they are missing, and reports the rest with the fix. The config that it adds has no permission flags, so with the runner `cli` you add `sub_session.flags`. It commits nothing. `check --full` also reads the code, the docs, the scripts and the workflows of the project. It drafts the config keys and the missing sections of `rules.file` for the project, and lists what each existing section does not cover. Run it again while the setup pull request is open, and it reports each item that is not on the base branch yet.
 
 - `git`, `gh` signed in to the host of the repository, `jq` and a POSIX `sh`.
 - `.ship-features.yml` on the base branch, valid by the schema.
