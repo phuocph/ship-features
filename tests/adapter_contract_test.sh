@@ -291,6 +291,8 @@ printf '%s\n' '{"type":"session_meta","payload":{"id":"t-9","parent_thread_id":"
   '{"payload":{"type":"thread_settings_applied","thread_settings":{"model":"gpt-z","reasoning_effort":"minimal"}}}' > "$sessions/rollout-w-t-9.jsonl"
 stubbed() { env CODEX_HOME="$tmp/codex-home" CLAUDE_CONFIG_DIR="$tmp/claude-home" SHIP_FEATURES_CODEX="$stub" SHIP_FEATURES_CLAUDE="$stub" "$@"; }
 schema_text=$(cat "$skill/schemas/review.schema.json")
+[ "$(jq -r '."$schema"' "$skill/schemas/review.schema.json")" = "http://json-schema.org/draft-07/schema#" ] ||
+  fail "review.schema.json declares $(jq -r '."$schema"' "$skill/schemas/review.schema.json"), and claude --json-schema needs draft-07"
 printf '%s\n' -p --output-format stream-json --verbose --session-id UUID --model m-x --effort e-x --permission-mode acceptEdits > "$tmp/claude-start.want"
 printf '%s\n' -p --output-format stream-json --verbose --resume s-1 --model m-x --effort e-x --permission-mode acceptEdits > "$tmp/claude-send.want"
 printf '%s\n' -p --output-format stream-json --verbose --session-id UUID --model m-x --effort e-x --json-schema "$schema_text" --permission-mode acceptEdits --tools Read,Grep,Glob --strict-mcp-config --permission-mode dontAsk > "$tmp/claude-review.want"
