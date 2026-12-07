@@ -1,0 +1,5 @@
+interface:
+  display_name: "Check"
+  short_description: "Check what a repository needs for ship-features"
+policy:
+  allow_implicit_invocation: false
