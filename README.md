@@ -49,6 +49,8 @@ sub_session:
     <agent>: ["<flag>", "<value>"]
 ```
 
+In a Claude Desktop chat, `sub_session.runner: desktop` makes each sub session a session of the app, which you can open and steer from the sidebar. It needs no flags. See [adapters/desktop.md](skills/ship-features/adapters/desktop.md).
+
 [config.md](skills/ship-features/config.md) is the reference of each key. [examples/](examples/) has a minimal config and the config of a Rails project that deploys with Kamal.
 
 **A run merges.** A run merges each approved pull request into the base branch. When the config has `deploy.workflow`, each merge also deploys. The first line of the preflight message says that the run merges and names `deploy.workflow`.

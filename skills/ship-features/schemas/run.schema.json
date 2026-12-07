@@ -731,7 +731,8 @@
           "required": [
             "setup",
             "rules",
-            "flags"
+            "flags",
+            "runner"
           ]
         },
         "review": {
@@ -793,6 +794,88 @@
           "required": [
             "language"
           ]
+        }
+      }
+    }
+  },
+  "if": {
+    "required": [
+      "config"
+    ],
+    "properties": {
+      "config": {
+        "properties": {
+          "sub_session": {
+            "required": [
+              "runner"
+            ],
+            "properties": {
+              "runner": {
+                "const": "desktop"
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "then": {
+    "properties": {
+      "slices": {
+        "additionalProperties": {
+          "if": {
+            "required": [
+              "status"
+            ],
+            "properties": {
+              "status": {
+                "enum": [
+                  "planning",
+                  "building",
+                  "reviewing"
+                ]
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "session_id": {
+                "type": "string"
+              }
+            }
+          }
+        }
+      }
+    },
+    "if": {
+      "required": [
+        "dry_run"
+      ],
+      "properties": {
+        "dry_run": {
+          "const": false
+        }
+      }
+    },
+    "then": {
+      "properties": {
+        "models": {
+          "properties": {
+            "orchestrator": {
+              "properties": {
+                "agent": {
+                  "const": "claude"
+                }
+              }
+            },
+            "sub_session": {
+              "properties": {
+                "agent": {
+                  "const": "claude"
+                }
+              }
+            }
+          }
         }
       }
     }

@@ -179,6 +179,12 @@
             },
             "minItems": 1
           }
+        },
+        "runner": {
+          "enum": [
+            "cli",
+            "desktop"
+          ]
         }
       }
     },

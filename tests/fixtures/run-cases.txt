@@ -21,3 +21,8 @@ without-probe-launch	$: 'probe_launch' is a required property	del(.probe_launch)
 without-probe-path	$: 'probe_path' is a required property	del(.probe_path)
 probe-path-relative	$.probe_path: 'repo.worktrees/r.probe-1' does not match	.probe_path = "repo.worktrees/r.probe-1"
 worktree-relative	$.slices['order-export'].worktree: '../shop.worktrees/r-order-export' does not match	.slices["order-export"].worktree = "../shop.worktrees/r-order-export"
+runner-unknown	$.config.sub_session.runner: 'app' is not one of	.config.sub_session.runner = "app"
+runner-missing	$.config.sub_session: 'runner' is a required property	del(.config.sub_session.runner)
+desktop-sub-codex	$.models.sub_session.agent: 'claude' was expected	.config.sub_session.runner = "desktop" | .models.sub_session.agent = "codex"
+desktop-orchestrator-codex	$.models.orchestrator.agent: 'claude' was expected	.config.sub_session.runner = "desktop" | .models.orchestrator.agent = "codex"
+desktop-active-without-session	$.slices['order-export'].session_id: None is not of type 'string'	.config.sub_session.runner = "desktop" | .slices["order-export"].session_id = null
