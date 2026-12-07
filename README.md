@@ -42,14 +42,15 @@ Each tool needs `git`, `gh` (signed in), `jq` and a POSIX `sh`. The reviewer age
 
 ## What a project needs
 
-Run `check` first. It checks each item of this list, adds `.ship-features.yml`, the `.gitignore` lines and the review section of `rules.file` when they are missing, and reports the rest with the fix. It commits nothing.
+Run `check` first. It checks each item of this list, adds `.ship-features.yml`, the `.gitignore` lines and the review section of `rules.file` when they are missing, and reports the rest with the fix. The config that it adds has no permission flags, so with the runner `cli` you add `sub_session.flags`. It commits nothing. Run it again while the setup pull request is open, and it reports each item that is not on the base branch yet.
 
 - `git`, `gh` signed in to the host of the repository, `jq` and a POSIX `sh`.
 - `.ship-features.yml` on the base branch, valid by the schema.
 - Git ignores `state_dir` and `review.history_dir`.
 - `rules.file` on the base branch has the section `review.rules_heading`, and each other section that the config names.
 - `backlog.file` and `spec.commit_to` exist on the base branch when the config names them.
-- `ci.workflow` and `deploy.workflow` name workflows of the repository, and the repository allows `merge.method`.
+- The repository allows `merge.method`.
+- `ci.workflow` and `deploy.workflow` are optional. When the config sets one, it names a workflow of the repository, and `ci.workflow` runs on each push to the base branch with no path filter. Without `ci.workflow`, a merge has no CI wait. Without `deploy.workflow`, a run has no deploy wait and no hammer mode.
 - The CLI of the reviewer is signed in. With the runner `cli`, the CLI of the sub session is signed in too. With the runner `desktop`, the chat is a Claude Desktop chat.
 - Each command of `preflight.commands` passes.
 

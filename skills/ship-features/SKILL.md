@@ -98,7 +98,7 @@ This is how each step runs a turn of a sub session, a review or a probe. Each ve
 2. **Tools.** Stop and tell the user what is missing when one of these fails. With `--dry-run`, put each failure in the result and continue.
    - `git`, `gh` and `jq` exist. `git fetch <base.remote> <base.branch>` passes. `gh auth status --hostname <host>` passes.
    - Read `gh api --hostname <host> repos/<repo> --jq .delete_branch_on_merge` for the message of point 6. A failed read is a failed check.
-   - `git check-ignore -q <state_dir>` passes in the main checkout.
+   - `git check-ignore -q <state_dir>/` passes in the main checkout. The `/` makes Git test a directory that does not exist yet.
    - The main agent is `--agent`, or the one adapter in `<skill>/adapters/` whose `self` exits 0. Write `agent`, `model` and `effort` of its `self` result to `models.orchestrator`, and the agent, the `session_id` and the time to `orchestrator`.
    - With the runner `desktop`, the main agent is `claude` and the check step of the runner passes. With `cli`, `sub_session.flags.<main agent>` has a value. The flags must set the permissions of the agent, because a headless sub session has nobody to answer a permission prompt. `check sub` runs in each worktree that loads the rules, so in the probe and in each slice.
    - `rules.file` on the base branch has the heading `review.rules_heading`.
