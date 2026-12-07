@@ -12,7 +12,7 @@ Arguments: `$ARGUMENTS`. When this line shows the literal text `$ARGUMENTS`, tak
 Tell the user what this repository needs to run [ship-features](../ship-features/SKILL.md). Add each missing item that this skill can make, in the working tree only. Report each other item with its fix. Start no agent, make no worktree, write no run directory and no ledger, and run no probe. Commit nothing and push nothing. The default mode reads no code of the project. `--full` also reads the project and drafts content for it, as [Full mode](#full-mode) says.
 
 
-[config.md](../ship-features/config.md) has each key and its default. `<host>` and `<repo>` are as **GitHub repository** of [State](../ship-features/SKILL.md#state) says. `<ref>` is `<base.remote>/<base.branch>`. The main agent and the reviewer come from `--agent` and `--review-agent` by the [Roles](../ship-features/SKILL.md#roles) table, so each row checks the CLI that the run uses with the same flags.
+[config.md](../ship-features/config.md) has each key and its default. `<host>` and `<repo>` are as **GitHub repository** of [State](../ship-features/SKILL.md#state) says. `<ref>` is `<base.remote>/<base.branch>`. The main agent and the reviewer come from `--agent`, `--review-agent` and `review.agent` of the config by the [Roles](../ship-features/SKILL.md#roles) table, so each row checks the CLI that the run uses with the same flags.
 
 ## Base copy
 

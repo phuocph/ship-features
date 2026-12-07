@@ -39,6 +39,7 @@ A run merges each approved pull request.
 | `review.history_dir` | `tmp/review` | The directory in the worktree that gets the comment of each earlier round. Git must ignore it. A relative path without a `.` or `..` part |
 | `review.blocking` | `[0, 1]` | The priorities that block an approval |
 | `review.max_rounds`, `review.target_rounds` | 10, 3 | The cap and the target of rounds for one pull request |
+| `review.agent`, `review.model`, `review.effort` | null, null, null | The adapter name, the model id and the effort of the reviewer. `--review-agent`, `--review-model` and `--review-effort` of a call replace them. `review.model` and `review.effort` need `review.agent`, and apply only while the reviewer agent is `review.agent`. Null takes the agent of the orchestrator and the defaults of the agent CLI, as the [Roles](SKILL.md#roles) table says |
 | `review.flags.<agent>` | none | More CLI flags of a review session. The adapter adds its read-only flags after them, and `check review` fails on a flag that gives the reviewer write access |
 | `merge.method` | `squash` | How the run merges: `squash`, `merge` or `rebase`. The plugin deletes no branch. Turn on "Automatically delete head branches" of the repository on GitHub to delete each merged branch |
 | `merge.user_items` | null | The name of the section of `rules.file` that lists what the user decides before a merge |

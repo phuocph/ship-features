@@ -85,7 +85,10 @@
       ],
       "max_rounds": 10,
       "target_rounds": 3,
-      "flags": {}
+      "flags": {},
+      "agent": null,
+      "model": null,
+      "effort": null
     },
     "merge": {
       "method": "squash",

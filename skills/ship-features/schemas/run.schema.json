@@ -742,7 +742,10 @@
             "blocking",
             "max_rounds",
             "target_rounds",
-            "flags"
+            "flags",
+            "agent",
+            "model",
+            "effort"
           ]
         },
         "merge": {

@@ -30,9 +30,9 @@ Judge each choice by real use: one user, a usual repository, usual GitHub settin
 |---|---|---|---|
 | Orchestrator | This session: `--agent`, or the adapter whose `self` exits 0 | The model of this session | The effort of this session |
 | Sub session | The agent of the orchestrator | `--feature-model` | `--feature-effort` |
-| Reviewer | `--review-agent`, default the agent of the orchestrator | `--review-model` | `--review-effort` |
+| Reviewer | `--review-agent`, else `review.agent`, else the agent of the orchestrator | `--review-model`, else `review.model` | `--review-effort`, else `review.effort` |
 
-The skill has no model id and no effort level. A role without a flag uses the default of its agent CLI, and the probe of preflight records the value that the agent reports. Pass each value on as the user wrote it.
+The skill has no model id and no effort level. `review.model` and `review.effort` of the config apply only while the reviewer agent is `review.agent`. A role without a flag and without a config value uses the default of its agent CLI, and the probe of preflight records the value that the agent reports. Pass each value on as the user wrote it.
 
 ## State
 
@@ -249,7 +249,7 @@ A call for a run with a ledger continues it. A process can die at any line, also
    - `merge <number> at <approved_sha>`: `gh pr view <number> --json state`. `MERGED` or `CLOSED` goes to point 5. `OPEN` goes to point 10, which runs the merge gate again.
    - `rerun <workflow run id> from attempt <attempt>`: `gh run view <workflow run id> --json status,conclusion,attempt`. An attempt above `<attempt>` is the rerun, and the waits of [After the merge](deploy.md#after-the-merge) continue on it with the new hammer mode. Another attempt means that the rerun did not start. The one rerun is not spent, and the waits handle the failure with the new hammer mode.
 
-   The time since the crash is not an outcome. A failed read is a stop. Each model flag of the call, and `--review-agent`, replaces its value in `models` and sets `confirmed` of that role to false. `--review-agent` writes `models.reviewer.agent`, and the model and the effort of `--review-model` and `--review-effort`, or null. A role with `confirmed: false` runs its `check` and its probe again before its next turn or review. `send` keeps the model and the effort of `start`, so after a change of `models.sub_session`, the next turn of each slice starts a new session.
+   The time since the crash is not an outcome. A failed read is a stop. Each model flag of the call, and `--review-agent`, replaces its value in `models` and sets `confirmed` of that role to false. `--review-agent` writes `models.reviewer.agent`, and the model and the effort of the [Roles](#roles) table with `config` of the ledger, or null. A role with `confirmed: false` runs its `check` and its probe again before its next turn or review. `send` keeps the model and the effort of `start`, so after a change of `models.sub_session`, the next turn of each slice starts a new session.
 3. **Launches.** Run `wait.sh "<run directory>/<out prefix>" <out started> 1 0` on each [pending launch](#turns). Act on each result by the table of [Turns](#turns), point 4. A pending turn of the runner `desktop` follows **Resume** of [desktop.md](adapters/desktop.md#end-of-a-run-and-resume) in place of this point. A review follows this point with each runner. Point 4 handles `probe_launch`. A `next` that names no out prefix comes after the result of the last launch was read.
 
 4. **Probes.** Resume continues no probe attempt. When `probe_launch` is not null, run `wait.sh` on it as point 3 says. `timeout` or `stalled` gets `stop`, and Resume waits until it ends. `unknown` gets its row of the table of [Turns](#turns) first. Whatever the result, the attempt ends there: read no probe result, run no later probe step, and set `probe_launch` to null. When `probe_path` is not null, remove it as [Probes](#probes), point 5, says. The next probe is a new attempt with a new `<k>`.

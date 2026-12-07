@@ -61,6 +61,8 @@ sub_session:
     codex: ["-c", "sandbox_mode=\"danger-full-access\"", "-c", "approval_policy=\"never\""]
 
 review:
+  agent: codex
+  effort: high
   rules_heading: "## Review guidelines"
   history_dir: tmp/review
 
