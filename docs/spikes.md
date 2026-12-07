@@ -13,7 +13,7 @@ Versions: Claude Code 2.1.287 (`claude` on `PATH`), Claude Code 2.1.335 (inside 
 | # | Question | Status | Result |
 |---|---|---|---|
 | 1 | Where does `claude -p` report the model and the effort? | partly answered, pending | No `claude -p` call ran. The transcript of a desktop session (`<config dir>/projects/<project>/<session id>.jsonl`, Claude Code 2.1.335) has `message.model`, `requestedModel`, `effort` and `perTurnEffort` on each `assistant` entry. When `claude -p` writes the same transcript, `claude.sh` takes the effort from it, because the `init` event has no effort |
-| 2 | Does `claude -p --resume` continue in the same worktree, and which key has the `--json-schema` result? | pending | `claude --help` shows that `--json-schema` takes the schema text, not a path. `claude.sh` reads `structured_output` of the `result` event and falls back to `result` parsed as JSON |
+| 2 | Does `claude -p --resume` continue in the same worktree, and which key has the `--json-schema` result? | partly answered, pending | `claude --help` shows that `--json-schema` takes the schema text, not a path. `claude.sh` reads `structured_output` of the `result` event and falls back to `result` parsed as JSON. Call 13 put the result in `structured_output`. `--json-schema` reads the schema as draft-07: a schema that declares draft 2020-12 stops the call before the model call (call 12) |
 | 3 | Which `claude` flags let a headless session run `git`, `gh` and project commands, and which flags make a review read-only? | partly answered, pending | `--permission-mode` takes `acceptEdits`, `auto`, `bypassPermissions`, `manual`, `dontAsk` and `plan`. `--allowedTools`, `--disallowedTools` and `--tools` exist. No call ran. `claude.sh` uses `--permission-mode dontAsk` with an allow list of read tools and `git` read commands for a review |
 | 4 | What does `codex exec --json` print, and does `codex exec resume` keep the working directory? | answered | See "Codex sessions" |
 | 5 | Which `codex exec` flags let a sub session push and call `gh`? | answered | See "Codex sandbox" |
@@ -80,7 +80,7 @@ Effect: a Codex orchestrator can call `wait.sh` with a long limit, but each 30 s
 | Adapter | `check sub` | `check review` | `start` | `send` | `review` |
 |---|---|---|---|---|---|
 | `codex.sh` | pass | pass | pass, call 9 | pass, call 10 | pass, call 11 |
-| `claude.sh` | fails as expected: `problem` "not signed in", `fix` "Run: claude auth login" | pending | pending | pending | pending |
+| `claude.sh` | fails as expected: `problem` "not signed in", `fix` "Run: claude auth login" | pass | pending | pending | pass, call 13 |
 
 `claude.sh self` inside this desktop session printed the session id, the model `claude-opus-5-5` from the transcript and the effort `high` from `CLAUDE_EFFORT`. `codex.sh self` and `fake.sh self` exit 1 here, so the detection of preflight finds one agent.
 
@@ -251,3 +251,5 @@ Notes:
 | 9 | codex | `codex.sh start` with "Write the word ok to the file probe.txt and stop." | Phase 3 | exit 0, `probe.txt` has `ok`, `session.json` has `gpt-6-luna` and `low` from the session record |
 | 10 | codex | `codex.sh send` with "Append the word again to probe.txt and stop." | Phase 3 | exit 0, same session id, `probe.txt` has a second line |
 | 11 | codex | `codex.sh review` of a worktree of `probe-worktree.sh create` | Phase 3 | exit 0, `review.json` valid by the schema with verdict `correct`, `threads` has one model and effort |
+| 12 | claude | `claude.sh review` of 0.3.0 with `haiku`, diff of one line | Row 2 | exit 1 before a model call: `--json-schema is not a valid JSON Schema: no schema with key or ref "https://json-schema.org/draft/2020-12/schema"` |
+| 13 | claude | `claude.sh review` with the draft-07 schema, `haiku`, diff of one line | Row 2 | exit 0, `review.json` valid by the schema, `session.json` has `claude-haiku-4-5-20251001` |
