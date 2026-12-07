@@ -65,7 +65,7 @@ With `--full`, do each step of the default mode. Before step 4, read the project
 1. **Config.** When step 4 adds `.ship-features.yml`, also write each of these keys that the project shows:
    - `sub_session.setup`: the setup steps of the project for a new checkout, for example the install of the packages.
    - `preflight.commands`: one `exit_0` command for each required local file that Git does not track, for example `test -f .env`.
-   - `deploy.guard`: only as a whole, with `paths` for the migration folders, `rules` for the changes that a deploy behind production must not make, and `schema_file` for the schema file. Write it only when the config sets `deploy.workflow` and the project shows all three. Else leave `deploy.guard` out, and name in the report each of the three that the user must supply.
+   - `deploy.guard`: only as a whole, with `paths` for the migration folders, `rules` for the changes that a deploy behind production must not make, and `schema_file` for the schema file. Write it only when the project shows all three, also without `deploy.workflow`. The merge gate uses the guard only when `deploy.workflow` is set. Else leave `deploy.guard` out, and name in the report each of the three that the user must supply.
    - `report.language` and `spec.headings`: the language of the docs, when it is not English.
 
    Each key that the project does not show stays out, and the report names it.
