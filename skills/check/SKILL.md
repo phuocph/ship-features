@@ -19,7 +19,7 @@ Tell the user what this repository needs to run [ship-features](../ship-features
 A run reads the config and `rules.file` from the base branch, and cuts each slice worktree from it. So the checks of these files read a copy of `<ref>`. At the start of step 3, make a temporary directory with `mktemp -d`, run `git init -q` in it, and write these files of `<ref>` to the same paths in it:
 
 - `rules.file`, or an empty file when `<ref>` has no `rules.file`.
-- `AGENTS.md`, or an empty file when `<ref>` has none.
+- `AGENTS.md`, when `<ref>` has it.
 - `AGENTS.override.md`, when `<ref>` has it.
 - `.gitignore` of the root and of each parent folder of `review.history_dir`, when `<ref>` has it.
 
@@ -53,10 +53,10 @@ GitHub already ran the workflows of the base, so each workflow check reads the r
 | Check | Evidence | Requirement |
 |---|---|---|
 | CI on base pushes | `gh run list --repo <host>/<repo> --workflow "<ci.workflow>" --branch <base.branch> --event push --limit 1 --json databaseId` has a run | `ci.workflow` runs on each push to `base.branch` |
-| CI on pull requests | The checks of the last merged pull request to the base include a check with `workflow` equal to the name of `ci.workflow`. Read the number with `gh pr list --repo <host>/<repo> --state merged --base <base.branch> --limit 1 --json number`, then the checks with `gh pr checks <number> --repo <host>/<repo> --json workflow` | `ci.workflow` runs on each pull request to `base.branch` |
-| Deploy after CI | `gh run list --repo <host>/<repo> --workflow "<deploy.workflow>" --event workflow_run --limit 1 --json databaseId` has a run | `deploy.workflow` runs on `workflow_run` of `ci.workflow` with `completed` |
+| CI on pull requests | The checks of the last merged pull request to the base include a check with `workflow` equal to the name of `ci.workflow`. Read the number of the pull request with the newest merge time with `gh pr list --repo <host>/<repo> --state merged --base <base.branch> --limit 20 --json number,mergedAt --jq 'sort_by(.mergedAt) | last | .number'`, because `gh pr list` sorts by the time of creation. Then read the checks with `gh pr checks <number> --repo <host>/<repo> --json workflow` | `ci.workflow` runs on each pull request to `base.branch` |
+| Deploy after CI | A `headSha` of `gh run list --repo <host>/<repo> --workflow "<deploy.workflow>" --event workflow_run --limit 20 --json headSha` is also a `headSha` of `gh run list --repo <host>/<repo> --workflow "<ci.workflow>" --branch <base.branch> --event push --limit 20 --json headSha` | `deploy.workflow` runs on `workflow_run` of `ci.workflow` with `completed` |
 
-The deploy read has no `--branch`, because GitHub records a `workflow_run` run on the default branch, as [deploy.md](../ship-features/deploy.md) says. A check with no run gives `unknown`, with the fix "confirm by hand" and its requirement.
+The deploy read has no `--branch`, because GitHub records a `workflow_run` run on the default branch, as [deploy.md](../ship-features/deploy.md) says. A check without this evidence gives `unknown`, with the fix "confirm by hand" and its requirement.
 
 ## Full mode
 
@@ -88,13 +88,13 @@ With `--full`, do each step of the default mode. Before step 4, read the project
    - **Workflows.** Only for each key that the config sets. `ci.workflow` and `deploy.workflow` each match the name or the file name of one workflow of `gh workflow list --repo <host>/<repo> --json name,path`. Then the checks of [Workflow evidence](#workflow-evidence) for that key.
    - **Merge method.** `gh api --hostname <host> repos/<repo> --jq '{squash: .allow_squash_merge, merge: .allow_merge_commit, rebase: .allow_rebase_merge}'` has `true` for `merge.method`.
 4. **Add.** Add each setup item with neither test passing, in the working tree. Never overwrite a file or a section that exists.
-   - `.ship-features.yml`: write `base.branch` with the branch of step 2. Set `ci.workflow` only to the one workflow of `gh workflow list` with the evidence of both CI checks of [Workflow evidence](#workflow-evidence). Set `deploy.workflow` only to the one other workflow with the evidence of the deploy check, and only when `ci.workflow` is set. When more than one workflow has the evidence, or none has it, leave the key out and name the candidates in the report. Write no `sub_session.flags`, so the user chooses the permissions.
+   - `.ship-features.yml`: write `base.branch` with the branch of step 2. Set `ci.workflow` only to the one workflow of `gh workflow list` with the evidence of both CI checks of [Workflow evidence](#workflow-evidence). Set `deploy.workflow` only to the one other workflow with the evidence of the deploy check with that `ci.workflow`, and only when `ci.workflow` is set. When more than one workflow has the evidence, or none has it, leave the key out and name the candidates in the report. Write no `sub_session.flags`, so the user chooses the permissions.
    - `.gitignore`: add the line `/<state_dir>/` or `/<review.history_dir>/` for each of these items.
    - `rules.file`: add [review-section.md](review-section.md) at the end of the file, with `{{review.rules_heading}}` filled, or each draft of [Full mode](#full-mode). Create the file when it does not exist.
-5. **Agent CLIs.** These checks read the base copy and never the main checkout. Run each one in the base copy:
-   - **Sign-in.** For the reviewer agent, and with the runner `cli` also for the main agent, `check review "<base copy>/AGENTS.md"` of its adapter with no flags passes. The review role needs no flags, so this row tests the CLI and its sign-in.
-   - **Reviewer.** `check review "<base copy>/<rules.file>" <review.flags.<reviewer agent> ...>` of the adapter of the reviewer passes.
-   - **Permission flags.** With the runner `cli`, `check sub "<base copy>/<rules.file>" <sub_session.flags.<main agent> ...>` of the adapter of the main agent passes. With the runner `desktop`, step 3 already ran the check step of the runner, and this row is not in the report.
+5. **Agent CLIs.** No check of this step reads the main checkout. Run each one in the directory that it names:
+   - **Sign-in.** For the reviewer agent, and with the runner `cli` also for the main agent, make a new temporary directory with `mktemp -d`, run `git init -q` in it, and write an empty `AGENTS.md` to it. In that directory, `check review "<temp>/AGENTS.md"` of the adapter of the agent with no flags passes. Then delete the directory. The review role needs no flags and the file is empty, so this row tests only the CLI and its sign-in, and never a file of the project.
+   - **Reviewer.** In the base copy, `check review "<base copy>/<rules.file>" <review.flags.<reviewer agent> ...>` of the adapter of the reviewer passes.
+   - **Permission flags.** With the runner `cli`, in the base copy, `check sub "<base copy>/<rules.file>" <sub_session.flags.<main agent> ...>` of the adapter of the main agent passes. With the runner `desktop`, step 3 already ran the check step of the runner, and this row is not in the report.
 
    Then delete the base copy.
 6. **Report.** One message in `report.language`. First one table, with one row for each check and each setup item:
