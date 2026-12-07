@@ -1,6 +1,6 @@
 {
   "name": "ship-features",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Ship spec files as reviewed pull requests: one sub session builds each slice, a second agent reviews each head, and the run merges what passes.",
   "author": { "name": "phuocph", "url": "https://github.com/phuocph" },
   "homepage": "https://github.com/phuocph/ship-features",
