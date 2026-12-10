@@ -69,7 +69,7 @@ In a Claude Desktop chat, `sub_session.runner: desktop` makes each sub session a
 
 [config.md](skills/ship-features/config.md) is the reference of each key. [examples/](examples/) has a minimal config, the config of a Rails project that deploys with Kamal, and a config with CI on the machine.
 
-**A run merges.** A run merges each approved pull request into the base branch. When the config has `deploy.workflow`, each merge also deploys. The first line of the preflight message says that the run merges and names `deploy.workflow`. Without `deploy.workflow`, the run deploys nothing, and the final report names each merge and the tip of the base for you to deploy.
+**A run merges.** A run merges each approved pull request into the base branch. When the config has `deploy.workflow`, each merge also deploys. The first line of the preflight message says that the run merges and names `deploy.workflow`. Without `deploy.workflow`, the run deploys nothing. The final report names each merge and the tip of the base, and says whether that tip is ready for you to deploy.
 
 **The plugin deletes no branch.** Turn on "Automatically delete head branches" in the settings of the repository on GitHub, so GitHub deletes the branch of each merged pull request. Preflight says whether the setting is on.
 

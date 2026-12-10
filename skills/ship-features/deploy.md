@@ -149,7 +149,7 @@ Each slice that needs the parked slice stays `waiting`. Each other slice continu
 With `deploy.workflow` null, the run deploys nothing. The final report has a merge section right after the run id:
 
 - Each merged pull request of the run, with its `merge_sha`, or the line that the run merged nothing.
-- The tip of `<base>` after a fetch. The user deploys this commit.
+- The tip of `<base>` after a fetch, and whether it is ready to deploy. The tip is ready only when it is the `merge_sha` of a pull request of the run and, with `ci.workflow`, the newest run of `gh run list --workflow "<ci.workflow>" --commit <tip> --event push --json status,conclusion` has the status `completed` and the conclusion `success`. Then the user deploys this commit. In each other case, the section says that the tip is not ready to deploy, and names the cause: a run of `ci.workflow` that failed or did not end, a read that failed, or a tip that the run did not merge.
 
 With hammer on, the final report has a deploy section right after the run id:
 
