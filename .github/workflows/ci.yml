@@ -17,7 +17,7 @@ jobs:
       - name: shellcheck
         run: uvx --from shellcheck-py==0.10.0.1 shellcheck -s sh skills/ship-features/scripts/*.sh skills/ship-features/adapters/*.sh tests/*.sh
       - name: Example configs
-        run: uvx check-jsonschema==0.33.0 --schemafile skills/ship-features/schemas/config.schema.json examples/*/.ship-features.yml
+        run: uvx check-jsonschema==0.33.0 --schemafile skills/ship-features/schemas/config.schema.json examples/*/.ship-features.yml .ship-features.yml
       - name: Fixture ledger
         run: uvx check-jsonschema==0.33.0 --schemafile skills/ship-features/schemas/run.schema.json tests/fixtures/run.json
       - name: Fixture review

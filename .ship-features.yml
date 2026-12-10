@@ -1,0 +1,32 @@
+base:
+  remote: origin
+  branch: main
+
+rules:
+  file: AGENTS.md
+
+workflow: Workflow
+
+branch:
+  rule: Branch names
+
+sub_session:
+  runner: desktop
+
+review:
+  agent: codex
+  model: gpt-6.2-sol
+  effort: high
+
+merge:
+  method: squash
+  user_items: User items
+
+ci:
+  workflow: CI
+
+notify:
+  command: "osascript -e 'on run argv' -e 'display notification (item 1 of argv) with title \"ship-features\"' -e 'end run' \"$1\""
+
+report:
+  language: vi
