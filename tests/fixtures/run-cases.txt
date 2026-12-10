@@ -42,3 +42,5 @@ deploy-merge-sha-short	$.deploys[0].merge_sha: 'abc' does not match	.deploys[0].
 deploy-log-relative	$.deploys[0].log: 'deploy-1.log' does not match	.deploys[0].log = "deploy-1.log"
 without-no-merge	$: 'no_merge' is a required property	del(.no_merge)
 no-merge-string	$.no_merge: 'yes' is not of type 'boolean'	.no_merge = "yes"
+without-no-deploy	$: 'no_deploy' is a required property	del(.no_deploy)
+no-deploy-string	$.no_deploy: 'yes' is not of type 'boolean'	.no_deploy = "yes"
