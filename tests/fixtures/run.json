@@ -15,6 +15,7 @@
   "probe_launch": null,
   "probe_path": null,
   "hammer": false,
+  "no_merge": false,
   "config": {
     "base": {
       "remote": "origin",

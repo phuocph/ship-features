@@ -1,6 +1,6 @@
 # Merge, deploy and hammer mode
 
-Step 6 of [ship-features](SKILL.md). The run merges each approved pull request. Without `ci.workflow`, a merge has no CI wait. Without `deploy.workflow` and `deploy.command`, the run has no deploy wait and no hammer mode. Preflight rejects `--hammer` without one of them, so the rerun of hammer mode and the deploy section of the final report run only with one of them. With `ci.workflow`, the deploy of a merge is found through its `ci.workflow` run. Without `ci.workflow`, it is found by the merge SHA.
+Step 6 of [ship-features](SKILL.md). The run merges each approved pull request, unless `no_merge` of the ledger is true. Then the [merge gate](#merge-gate) leaves each approved pull request open. Without `ci.workflow`, a merge has no CI wait. Without `deploy.workflow` and `deploy.command`, the run has no deploy wait and no hammer mode. Preflight rejects `--hammer` without one of them, so the rerun of hammer mode and the deploy section of the final report run only with one of them. With `ci.workflow`, the deploy of a merge is found through its `ci.workflow` run. Without `ci.workflow`, it is found by the merge SHA.
 
 `<base>` is `<base.remote>/<base.branch>`. With `deploy.workflow`, no run keeps a record of the deploy, and each read asks GitHub. With `deploy.command`, [Production by command](#production-by-command) has the reads.
 
@@ -8,7 +8,7 @@ Step 6 of [ship-features](SKILL.md). The run merges each approved pull request. 
 
 ## Actions on GitHub
 
-The run starts `gh pr merge` and, with hammer on, `gh run rerun`. It dispatches no workflow. Before each command, write the action and its target to `next`: `merge <number> at <approved_sha>` or `rerun <workflow run id> from attempt <attempt>`. Then run the command. A merge runs with `--match-head-commit <approved_sha>`, so a second try of the same merge changes nothing. A rerun runs only while `hammer` of the ledger is true. Resume, point 2, reads the outcome of each action from GitHub.
+The run starts `gh pr merge` and, with hammer on, `gh run rerun`. It dispatches no workflow. With `no_merge` true, it starts no `gh pr merge`. Before each command, write the action and its target to `next`: `merge <number> at <approved_sha>` or `rerun <workflow run id> from attempt <attempt>`. Then run the command. A merge runs with `--match-head-commit <approved_sha>`, so a second try of the same merge changes nothing. A rerun runs only while `hammer` of the ledger is true. Resume, point 2, reads the outcome of each action from GitHub.
 
 ## Deploy state
 
@@ -40,7 +40,7 @@ The deploy read has no `--branch`, because GitHub records a `workflow_run` deplo
   When no deploy run passed, there is no production commit.
 - **A run that is not completed.** While an active deploy exists, or a push run of `ci.workflow` on the base has a `status` other than `completed`, wait for it with the limits of [After the merge](#after-the-merge), then read again. This holds for `queued`, `pending`, `waiting`, `requested`, `in_progress` and each status that this file does not name. GitHub shows a run that a `concurrency` group holds as `pending`. A user merge can start these runs.
 
-**Deploy check of preflight and Resume.** With `deploy.workflow`, read the deploy state. When the newest deploy run failed and the run has no `--hammer`, the run merges nothing onto a production that is behind. Stop, and name that run. With `--hammer`, name it in the message of preflight point 6 and continue.
+**Deploy check of preflight and Resume.** The check guards a merge, so it runs only with `no_merge` false. A Resume with `--merge` runs it before the first merge. With `deploy.workflow`, read the deploy state. When the newest deploy run failed and the run has no `--hammer`, the run merges nothing onto a production that is behind. Stop, and name that run. With `--hammer`, name it in the message of preflight point 6 and continue.
 
 With `deploy.command`, read the production commit as [Production by command](#production-by-command) says. `current` passes. With `behind` and without `--hammer`, the run merges nothing onto a production that is behind. Stop, and name the production commit and the tip. With `--hammer`, name both in the message of preflight point 6 and continue.
 
@@ -86,6 +86,8 @@ GitHub gives the newest status of each context. The output is its state, or `mis
 
 Each approved pull request runs the merge gate, always from its start. It runs after an approved review, after the `pr_open` report of a rebase, on a Resume, for a `deploy_behind` slice whose production is current, and after each wait inside the gate. Each run reads each value again, so a repeat is safe. No value of an earlier run counts. Between the last read and the merge, wait for nothing.
 
+**Merge off.** Read `no_merge` of the ledger at the start of each run of the gate, because a Resume can change it. With `no_merge` true, the gate runs only point 1 and point 3. When no case of point 1 applies and point 3 finds no item, park the slice with `merge_off` and leave the pull request open. Points 2 and 4 to 7 do not run, so the run starts no `gh pr merge` and sends no `REBASE`. The park reasons of [ledger.md](ledger.md#park-reasons) say how the slice continues.
+
 1. **Pull request.** `gh pr view <number> --json state,baseRefName,headRefOid,autoMergeRequest,mergeCommit`.
    - `MERGED`: run [After the merge](#after-the-merge).
    - `CLOSED`: write `closed: true`, and park the slice with `pr_closed`.
@@ -122,7 +124,7 @@ Each approved pull request runs the merge gate, always from its start. It runs a
 
 The plugin deletes no branch. The repository setting "Automatically delete head branches" (`delete_branch_on_merge`) deletes the branch of a pull request that GitHub merged. Preflight reads it and names it in its message.
 
-Each merge with `deploy.workflow` deploys. The start of a run is the request of the user to merge and deploy each approved pull request.
+Each merge with `deploy.workflow` deploys. The start of a run is the request of the user to merge and deploy each approved pull request, unless `no_merge` is true. Then a Resume with `--merge` is that request.
 
 ## Rebase
 

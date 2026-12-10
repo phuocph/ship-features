@@ -40,3 +40,5 @@ without-deploys	$: 'deploys' is a required property	del(.deploys)
 deploy-result-unknown	$.deploys[0].result: 'ok' is not one of	.deploys[0].result = "ok"
 deploy-merge-sha-short	$.deploys[0].merge_sha: 'abc' does not match	.deploys[0].merge_sha = "abc"
 deploy-log-relative	$.deploys[0].log: 'deploy-1.log' does not match	.deploys[0].log = "deploy-1.log"
+without-no-merge	$: 'no_merge' is a required property	del(.no_merge)
+no-merge-string	$.no_merge: 'yes' is not of type 'boolean'	.no_merge = "yes"
