@@ -828,7 +828,15 @@
             "rules",
             "flags",
             "runner"
-          ]
+          ],
+          "properties": {
+            "runner": {
+              "enum": [
+                "cli",
+                "desktop"
+              ]
+            }
+          }
         },
         "review": {
           "required": [

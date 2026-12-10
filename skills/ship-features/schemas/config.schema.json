@@ -183,7 +183,8 @@
         "runner": {
           "enum": [
             "cli",
-            "desktop"
+            "desktop",
+            "auto"
           ]
         }
       }

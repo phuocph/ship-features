@@ -10,7 +10,7 @@ sub_session:
     <agent>: ["<flag>", "<value>"]
 ```
 
-With `sub_session.runner: desktop`, the config needs no key.
+With `sub_session.runner: desktop`, the config needs no key. `sub_session.runner: auto` chooses the runner from the main agent, and needs `sub_session.flags.<agent>` whenever it chooses `cli`. See [Runner](#runner).
 
 A run merges each approved pull request, unless the call has `--no-merge`. That flag is the choice of one run, and the ledger keeps it in `no_merge`. With `deploy.command`, a run deploys each merge, unless the call has `--no-deploy`. The ledger keeps that choice in `no_deploy`, and the config stays as it is.
 
@@ -32,7 +32,7 @@ A run merges each approved pull request, unless the call has `--no-merge`. That 
 | `branch.rule` | `<type>/<slug>` | The pattern of a branch name, or the name of the section of `rules.file` that has the rule |
 | `sub_session.setup` | null | The commands that a sub session runs in a new worktree, as text |
 | `sub_session.rules` | null | Extra rules for the brief, as text with one rule on each line |
-| `sub_session.runner` | `cli` | How each sub session runs. `cli` runs the agent CLI through its adapter. `desktop` runs a session of the Claude Desktop app that the user can open and steer, and needs the main agent `claude` in a Claude Desktop chat. See [adapters/desktop.md](adapters/desktop.md) |
+| `sub_session.runner` | `cli` | How each sub session runs. `cli` runs the agent CLI through its adapter. `desktop` runs a session of the Claude Desktop app that the user can open and steer, and needs the main agent `claude` in a Claude Desktop chat. See [adapters/desktop.md](adapters/desktop.md). `auto` chooses `cli` or `desktop` in preflight. See [Runner](#runner) |
 | `sub_session.flags.<agent>` | none, required with the runner `cli` | The CLI flags that give a sub session its permissions. See below. The runner `desktop` does not use them |
 | `protected_paths` | `AGENTS.md`, `CLAUDE.md`, `.claude/`, `.ship-features.yml` | A sub session reports a wanted change to these paths and commits none |
 | `review.rules_heading` | `## Review guidelines` | The heading of the section of `rules.file` with the review rules. Preflight checks that it exists |
@@ -94,6 +94,21 @@ gates:
 - `passes_when` is one sentence that the orchestrator checks against the report.
 
 The default is one gate `plan` with the check "Scope" of the example.
+
+## Runner
+
+With `sub_session.runner: auto`, preflight chooses the runner right after it finds the main agent, before each check of a runner:
+
+- `desktop`, when the main agent is `claude` and the check step of [adapters/desktop.md](adapters/desktop.md) passes.
+- `cli` in each other case, for example with the main agent `codex`, or `claude` in a terminal.
+
+The reason of the choice is one of these:
+
+- "the main agent is `claude` in a Claude Desktop chat", for `desktop`.
+- "the main agent is `<agent>`", for `cli` with a main agent other than `claude`.
+- "this chat has no tool `<name>`", for `cli` with the main agent `claude`. With `auto`, a tool that the check step does not find gives `cli` and does not stop preflight.
+
+Preflight writes the chosen runner to `config.sub_session.runner` of the ledger. The ledger never has `auto`. Each later step and [Resume](SKILL.md#resume) read only the runner of the ledger, so a run keeps its runner.
 
 ## Flags
 

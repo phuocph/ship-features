@@ -11,3 +11,4 @@ config-ci-workflow-and-context.json	$.ci.workflow: 'CI' is not of type 'null'
 config-deploy-command-alone.json	$.deploy: 'version_command' is a required property
 config-deploy-version-alone.json	$.deploy: 'command' is a required property
 config-deploy-workflow-and-command.json	$.deploy.workflow: 'Deploy' is not of type 'null'
+config-runner-unknown.json	$.sub_session.runner: 'app' is not one of ['cli', 'desktop', 'auto']

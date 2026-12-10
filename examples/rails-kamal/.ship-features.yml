@@ -56,6 +56,7 @@ sub_session:
   rules: |
     The `shape` command of the `impeccable` skill asks questions. Answer each question from the settled decisions, `PRODUCT.md` and `DESIGN.md`, and put each answer in the report. Nobody opens the decision page.
     The browser preview writes `.claude/launch.json`. Keep this file out of each commit. A change in `.claude/` is an item that "Review guidelines" keeps for the user. When the feature needs a change to `AGENTS.md`, `CLAUDE.md` or `.claude/`, put the wanted change in the report and not in a commit.
+  runner: auto
   flags:
     claude: ["--permission-mode", "bypassPermissions"]
     codex: ["-c", "sandbox_mode=\"danger-full-access\"", "-c", "approval_policy=\"never\""]
