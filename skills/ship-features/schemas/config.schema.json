@@ -289,6 +289,18 @@
         "limit_minutes": {
           "type": "integer",
           "minimum": 1
+        },
+        "command": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "status_context": {
+          "type": [
+            "string",
+            "null"
+          ]
         }
       }
     },
@@ -446,6 +458,75 @@
             "properties": {
               "workflow": {
                 "type": "string"
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "required": [
+          "ci"
+        ],
+        "properties": {
+          "ci": {
+            "required": [
+              "command"
+            ],
+            "properties": {
+              "command": {
+                "type": "string"
+              }
+            }
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "ci": {
+            "required": [
+              "status_context"
+            ],
+            "properties": {
+              "status_context": {
+                "type": "string"
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "required": [
+          "ci"
+        ],
+        "properties": {
+          "ci": {
+            "required": [
+              "status_context"
+            ],
+            "properties": {
+              "status_context": {
+                "type": "string"
+              }
+            }
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "ci": {
+            "required": [
+              "command"
+            ],
+            "properties": {
+              "command": {
+                "type": "string"
+              },
+              "workflow": {
+                "type": "null"
               }
             }
           }

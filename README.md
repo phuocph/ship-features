@@ -51,6 +51,7 @@ Run `check` first. It checks each item of this list, adds `.ship-features.yml`, 
 - `backlog.file` and `spec.commit_to` exist on the base branch when the config names them.
 - The repository allows `merge.method`.
 - `ci.workflow` and `deploy.workflow` are optional. When the config sets one, it names a workflow of the repository, and `ci.workflow` runs on each push to the base branch with no path filter. `check` never writes `deploy.workflow`. It names each workflow that runs on `workflow_run` as a candidate, and you set the key. Without `ci.workflow`, a merge has no CI wait. Without `deploy.workflow`, a run has no deploy wait and no hammer mode.
+- `ci.command` and `ci.status_context` are optional, and come together. Use them when CI runs on the machine, for example when GitHub Actions has no minutes left. The sub session runs `ci.command` on each pushed head, and the command writes a commit status with the context `ci.status_context`, for example `bin/ci` that ends with `gh signoff`. The merge gate then reads that status in place of the checks of the pull request. `ci.status_context` needs `ci.workflow` null. A commit status is a convention that GitHub does not enforce without branch protection.
 - The CLI of the reviewer is signed in. With the runner `cli`, the CLI of the sub session is signed in too. With the runner `desktop`, the chat is a Claude Desktop chat.
 - Each command of `preflight.commands` passes.
 
@@ -66,9 +67,9 @@ sub_session:
 
 In a Claude Desktop chat, `sub_session.runner: desktop` makes each sub session a session of the app, which you can open and steer from the sidebar. It needs no flags. See [adapters/desktop.md](skills/ship-features/adapters/desktop.md).
 
-[config.md](skills/ship-features/config.md) is the reference of each key. [examples/](examples/) has a minimal config and the config of a Rails project that deploys with Kamal.
+[config.md](skills/ship-features/config.md) is the reference of each key. [examples/](examples/) has a minimal config, the config of a Rails project that deploys with Kamal, and a config with CI on the machine.
 
-**A run merges.** A run merges each approved pull request into the base branch. When the config has `deploy.workflow`, each merge also deploys. The first line of the preflight message says that the run merges and names `deploy.workflow`.
+**A run merges.** A run merges each approved pull request into the base branch. When the config has `deploy.workflow`, each merge also deploys. The first line of the preflight message says that the run merges and names `deploy.workflow`. Without `deploy.workflow`, the run deploys nothing, and the final report names each merge and the tip of the base for you to deploy.
 
 **The plugin deletes no branch.** Turn on "Automatically delete head branches" in the settings of the repository on GitHub, so GitHub deletes the branch of each merged pull request. Preflight says whether the setting is on.
 

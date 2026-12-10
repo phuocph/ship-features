@@ -1,0 +1,7 @@
+{
+  "ci": {
+    "workflow": "CI",
+    "command": "bin/ci",
+    "status_context": "signoff"
+  }
+}

@@ -757,7 +757,9 @@
         "ci": {
           "required": [
             "workflow",
-            "limit_minutes"
+            "limit_minutes",
+            "command",
+            "status_context"
           ]
         },
         "deploy": {

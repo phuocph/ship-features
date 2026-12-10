@@ -34,6 +34,7 @@ Your worktree is `{{worktree}}`, on the branch `{{branch}}`, which starts at the
 - Each push names the branch of the current pull request as an explicit refspec: `git push {{base.remote}} HEAD:refs/heads/<branch>`. Never run a plain `git push`, and never push another branch. This rule replaces each push command of `{{rules.file}}` and of its workflow.
 - Commit no change to these paths: {{protected_paths}}. When the slice needs such a change, put the wanted change in the report.
 {{spec.commit_to line: "- In your first commit, add the spec as a new section of `<spec.commit_to>`.", or nothing}}
+{{ci.command line, or nothing}}
 {{sub_session.rules, one line for each rule, or nothing}}
 
 ## Settled decisions
@@ -66,6 +67,8 @@ Below these lines, give the evidence of the status:
 ```
 
 `{{workflow line}}` is "Follow the section "{{workflow}}" of `{{rules.file}}` from its start to the open pull request." With `workflow` null it is "Plan the slice, build it with tests, push the branch with `git push {{base.remote}} HEAD:refs/heads/{{branch}}` and open a pull request against `{{base.branch}}`. One pull request is one change that the code on the base branch survives."
+
+`{{ci.command line}}` is, with `ci.command`: "- After your last push and before each `pr_open` report, run `{{ci.command}}` in your worktree on the pushed head. This holds for the first `pr_open` report, for each fix of a review round, after each `CHECKS` and `HEAD` message and each form of the `REBASE` message, and for the next pull request of the slice. The command can write the commit status `{{ci.status_context}}` on the head of your branch. Each other prohibition of this brief stays. In the report, name the head SHA on which the command ran and the result of the command." Without `ci.command`, it is nothing.
 
 With the runner `desktop`, "Setup" is: "Your worktree is the worktree of this session. Now only write the report of the return contract with `REPORT: 1` and `STATUS: waiting`, and end the turn. Do no other work before the message `GO`, which brings the setup."
 
@@ -148,7 +151,7 @@ Commit or discard each change, push with `git push {{base.remote}} HEAD:refs/hea
 ```markdown
 CHECKS: pull request {{number}} has failed checks on head {{sha}}.
 
-{{the name of each failed check}}
+{{the name of each failed check, or with `ci.status_context` the line "The commit status `<ci.status_context>` of the head is `<output of the CI status read>`."}}
 
 Fix the cause, push with `git push {{base.remote}} HEAD:refs/heads/{{branch}}`, and report `pr_open` with the new `HEAD`.
 ```
