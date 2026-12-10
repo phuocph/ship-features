@@ -6,7 +6,7 @@ Guidance for AI coding agents that work in this repository.
 
 This repository is the `ship-features` plugin for Claude Code and Codex. It has three skills in `skills/`:
 
-- `ship-features` builds slices of a product while the user is away. One orchestrator session starts one sub session for each slice, reviews each pull request with a second agent, and merges what passes.
+- `ship-features` builds slices of a product while the user is away. One orchestrator session starts one sub session for each slice, reviews each pull request with a second agent, and merges what passes, unless the call has `--no-merge`.
 - `to-slice` writes the spec files that `ship-features` reads.
 - `check` tells a repository what it needs to run `ship-features`.
 
@@ -95,7 +95,7 @@ Give each finding a priority:
 Check each file of the diff for these cases:
 
 - **Actions on GitHub.** A merge, a rerun or a deploy runs only after each read that guards it passes. A read that fails or gives nothing is a stop, never a pass. A second try of the same action changes nothing.
-- **Crash and Resume.** A process can stop at any line. The ledger names each action before it starts. Resume reads the outcome from GitHub, and repairs no state on its own.
+- **Crash and Resume.** A process can stop at any line. The ledger names each action before it starts. Resume reads the outcome from GitHub, and repairs no state on its own. A stop alone is a case of real use. A stop together with a second unusual event, for example a read that fails or a flag that changes at the next call, is not a finding.
 - **Agreement.** Each key, field, status and reason that the diff names exists in the file that defines it, with the same meaning.
 - **Shell.** A path with a space, a quotation mark or a `$` in a notice gives the same result as a plain path or text. Each script keeps the exit codes of the adapter contract.
 - **Secrets.** The orchestrator runs a command of the config as the config gives it. It reads, prints and copies no file that the command reads.
