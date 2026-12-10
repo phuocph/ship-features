@@ -1,6 +1,6 @@
 # Desktop runner
 
-With `sub_session.runner: desktop` in the [config](../config.md), each sub session is a session of the Claude Desktop app. The user sees it in the sidebar, opens it and steers it. This file is the only file that names a tool of the desktop app, and it has the whole turn loop of a Desktop sub session. The orchestrator must be `claude` in a Claude Desktop chat. Reviews and the review probe run as [Turns](../SKILL.md#turns) says, with the review adapter.
+With the runner `desktop` of the [config](../config.md), or `auto` that chooses `desktop`, each sub session is a session of the Claude Desktop app. The user sees it in the sidebar, opens it and steers it. This file is the only file that names a tool of the desktop app, and it has the whole turn loop of a Desktop sub session. The orchestrator must be `claude` in a Claude Desktop chat. Reviews and the review probe run as [Turns](../SKILL.md#turns) says, with the review adapter.
 
 The sub session takes the permission mode of the orchestrator chat. `sub_session.flags` is not used, and `check sub` does not run.
 
@@ -16,7 +16,7 @@ The sub session takes the permission mode of the orchestrator chat. `sub_session
 | End | `mcp__ccd_session_mgmt__archive_session` | The probe session after its check, and a session that a model change replaces |
 | Title | `mcp__ccd_session_mgmt__set_session_title` | The title of the chat that runs a skill, with each runner |
 
-**Check.** Load each tool of the table except Title with `ToolSearch` when it is deferred. Stop preflight when one is missing, with this message: "`sub_session.runner` is `desktop`, and this chat has no tool `<name>`. Run the skill in a Claude Desktop chat, or set `sub_session.runner` to `cli`."
+**Check.** Load each tool of the table except Title with `ToolSearch` when it is deferred. Stop preflight when one is missing, with this message: "`sub_session.runner` is `desktop`, and this chat has no tool `<name>`. Run the skill in a Claude Desktop chat, or set `sub_session.runner` to `cli`." With `sub_session.runner: auto`, a missing tool does not stop preflight, and [Runner](../config.md#runner) says which runner the run gets. [Resume](../SKILL.md#resume), point 1, has its own message.
 
 **Title.** Load the tool with `ToolSearch` when it is deferred, and call it with `session_id: "self"` and the title `sf: <name>`. The name is 2 to 4 words that say what the work is, and the whole title has at most 40 characters. When the tool is missing, or the app refuses or the user declines, skip the step and say nothing. The skill that calls this step makes the name.
 
