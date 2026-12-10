@@ -81,7 +81,7 @@ With `--full`, do each step of the default mode. Before step 4, read the project
    - When only the working tree has `.ship-features.yml`, read it as with `--config`.
    - When neither has it, add it as step 4 says, then read it as with `--config`.
 
-   Skip the hammer check and the run directory of point 1. A config that the schema rejects is the row `config` with the key and the error, and the skill continues with each check that does not need the config.
+   Skip the hammer check, the merge mode and the run directory of point 1. A config that the schema rejects is the row `config` with the key and the error, and the skill continues with each check that does not need the config.
 3. **Checks.** Make the [base copy](#base-copy). Run each check of point 2 of [Preflight](../ship-features/SKILL.md#1-preflight), as with `--dry-run`. Each failure is a row, and the skill continues. Write no `models` and no `orchestrator`. The `state_dir` check of point 2 is the row of its setup item. Then run these checks:
    - **Setup items.** The tests of [Setup items](#setup-items) for each item.
    - **Rules sections.** `rules.file` on the base branch has a heading for each other section that the config names: `workflow`, `merge.user_items`, and `branch.rule` when it is a section name and not a pattern with `<`. With `--full`, these sections are setup items, and their rows come from the setup item tests.

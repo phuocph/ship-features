@@ -36,7 +36,7 @@ codex plugin add ship-features@ship-features
 
 Call it with `$ship-features:check`, `$ship-features:ship-features <spec path or slice>` and `$ship-features:to-slice <request>`.
 
-**A run merges each approved pull request.** See [Config](#config) before the first run.
+**A run merges each approved pull request, unless the call has `--no-merge`.** See [Config](#config) before the first run.
 
 Each tool needs `git`, `gh` (signed in), `jq` and a POSIX `sh`. The reviewer agent can differ from the main agent, and then its CLI must be signed in too. Set it with `review.agent` of the config, or with `--review-agent` for one call.
 
@@ -70,7 +70,9 @@ In a Claude Desktop chat, `sub_session.runner: desktop` makes each sub session a
 
 [config.md](skills/ship-features/config.md) is the reference of each key. [examples/](examples/) has a minimal config, the config of a Rails project that deploys with Kamal, a config with CI on the machine and a deploy workflow, and a config with CI and deploy on the machine.
 
-**A run merges.** A run merges each approved pull request into the base branch. When the config has `deploy.workflow` or `deploy.command`, each merge also deploys. The first line of the preflight message says that the run merges and names `deploy.workflow` or `deploy.command`. Without them, the run deploys nothing. The final report names each merge and the tip of the base, and says whether that tip is ready for you to deploy.
+**A run merges.** A run merges each approved pull request into the base branch, unless the call has `--no-merge`. When the config has `deploy.workflow` or `deploy.command`, each merge also deploys. The first line of the preflight message says that the run merges and names `deploy.workflow` or `deploy.command`. Without them, the run deploys nothing. The final report names each merge and the tip of the base, and says whether that tip is ready for you to deploy.
+
+**A run with `--no-merge` merges nothing.** It leaves each approved pull request open, and the first line of the preflight message says so. The choice holds for that run, also after a Resume. To continue, merge a pull request by hand and call the skill with `--run <run id>`, or call it with `--run <run id> --merge` and the run merges each approved pull request.
 
 **The plugin deletes no branch.** Turn on "Automatically delete head branches" in the settings of the repository on GitHub, so GitHub deletes the branch of each merged pull request. Preflight says whether the setting is on.
 
