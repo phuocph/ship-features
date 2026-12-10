@@ -354,6 +354,18 @@
               ]
             }
           }
+        },
+        "command": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "version_command": {
+          "type": [
+            "string",
+            "null"
+          ]
         }
       }
     },
@@ -491,6 +503,75 @@
               },
               "workflow": {
                 "type": "null"
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "required": [
+          "deploy"
+        ],
+        "properties": {
+          "deploy": {
+            "required": [
+              "command"
+            ],
+            "properties": {
+              "command": {
+                "type": "string"
+              }
+            }
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "deploy": {
+            "required": [
+              "version_command"
+            ],
+            "properties": {
+              "version_command": {
+                "type": "string"
+              },
+              "workflow": {
+                "type": "null"
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "required": [
+          "deploy"
+        ],
+        "properties": {
+          "deploy": {
+            "required": [
+              "version_command"
+            ],
+            "properties": {
+              "version_command": {
+                "type": "string"
+              }
+            }
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "deploy": {
+            "required": [
+              "command"
+            ],
+            "properties": {
+              "command": {
+                "type": "string"
               }
             }
           }

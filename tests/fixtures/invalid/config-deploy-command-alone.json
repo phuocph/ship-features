@@ -1,0 +1,5 @@
+{
+  "deploy": {
+    "command": "bin/kamal deploy"
+  }
+}

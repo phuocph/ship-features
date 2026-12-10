@@ -32,3 +32,11 @@ review-effort-without-agent	$.config.review.agent: None is not of type 'string'	
 ci-command-missing	$.config.ci: 'command' is a required property	del(.config.ci.command)
 ci-status-context-missing	$.config.ci: 'status_context' is a required property	del(.config.ci.status_context)
 ci-workflow-and-context	$.config.ci.workflow: 'CI' is not of type 'null'	.config.ci.workflow = "CI" | .config.ci.command = "bin/ci" | .config.ci.status_context = "signoff"
+deploy-command-missing	$.config.deploy: 'command' is a required property	del(.config.deploy.command)
+deploy-version-command-missing	$.config.deploy: 'version_command' is a required property	del(.config.deploy.version_command)
+deploy-workflow-and-command	$.config.deploy.workflow: 'Deploy' is not of type 'null'	.config.ci.workflow = "CI" | .config.deploy.workflow = "Deploy" | .config.deploy.command = "bin/kamal deploy" | .config.deploy.version_command = "bin/kamal app version -q"
+without-deploy	$: 'deploy' is a required property	del(.deploy)
+without-deploys	$: 'deploys' is a required property	del(.deploys)
+deploy-result-unknown	$.deploys[0].result: 'ok' is not one of	.deploys[0].result = "ok"
+deploy-merge-sha-short	$.deploys[0].merge_sha: 'abc' does not match	.deploys[0].merge_sha = "abc"
+deploy-log-relative	$.deploys[0].log: 'deploy-1.log' does not match	.deploys[0].log = "deploy-1.log"

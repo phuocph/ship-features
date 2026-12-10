@@ -1,0 +1,10 @@
+{
+  "ci": {
+    "workflow": "CI"
+  },
+  "deploy": {
+    "workflow": "Deploy",
+    "command": "bin/kamal deploy",
+    "version_command": "bin/kamal app version -q"
+  }
+}
