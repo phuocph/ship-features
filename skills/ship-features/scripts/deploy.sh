@@ -10,7 +10,6 @@ ledger=$1 prefix=$(sf_abs "$2") worktree=$3 limit=$4
 case $limit in ''|*[!0-9]*|0*) sf_usage "$usage" ;; esac
 [ -d "$worktree" ] || sf_usage "$usage"
 cmd=$(jq -er '.config.deploy.command | strings' "$ledger" 2> /dev/null) || sf_usage "$usage"
-grace=${SHIP_FEATURES_STOP_GRACE:-30}
 
 finish() {
   [ -z "$sf_failed" ] || set -- 70 "$2" "$3"
@@ -20,32 +19,6 @@ finish() {
   sf_put "$prefix.exit" "$1" || set -- 70 "$2" "$3"
   printf '%s\n' "$_r"
   exit "$1"
-}
-
-tree() {
-  ps -A -o pid= -o ppid= | awk -v root="$1" '
-    { parent[$1] = $2 }
-    END { n = 1; list[1] = root; print root
-          for (i = 1; i <= n; i++) for (p in parent) if (parent[p] == list[i]) { list[++n] = p; print p } }'
-}
-
-stop_tree() {
-  _marks=''
-  for _p in $(tree "$1"); do
-    _s=$(sf_start_of "$_p")
-    case $_s in -|'?') ;; *) _marks="$_marks $_p=$_s" ;; esac
-  done
-  for _m in $_marks; do kill -TERM "${_m%%=*}" 2> /dev/null; done
-  _i=0
-  while [ "$_i" -lt "$grace" ]; do
-    _alive=''
-    for _m in $_marks; do sf_alive "${_m%%=*}" "${_m#*=}" && _alive=1; done
-    [ -n "$_alive" ] || return 0
-    sleep 1
-    _i=$((_i + 1))
-  done
-  for _m in $_marks; do sf_alive "${_m%%=*}" "${_m#*=}" && kill -KILL "${_m%%=*}" 2> /dev/null; done
-  return 0
 }
 
 mkdir -p "$(dirname "$prefix")" 2> /dev/null || sf_lost "$(dirname "$prefix")"
@@ -66,18 +39,8 @@ if [ -z "$ids" ] || ! sf_put "$prefix.pid" "$ids"; then
   wait "$child"
   finish 70 null false
 fi
-end=$(($(date +%s) + limit))
 timed=false
-while :; do
-  sf_alive "$child" "$start"
-  [ $? -ne 1 ] || break
-  if [ "$(date +%s)" -ge "$end" ]; then
-    timed=true
-    stop_tree "$child" 2> /dev/null
-    break
-  fi
-  sleep 1
-done
+sf_deadline "$child" "$start" "$limit" || timed=true
 wait "$child" 2> /dev/null
 status=$?
 [ "$timed" = false ] || finish 124 "$status" true

@@ -48,24 +48,24 @@ With `deploy.command`, read the production commit as [Production by command](#pr
 
 With `deploy.command`, `deploy.version_command` gives the production commit. Each read runs the command again. `deploys` of the ledger records the deploys of the run, and is never the source of the production commit. So a failed deploy of an earlier run, a deploy by hand and a rollback show in the next read.
 
-`<tip>` is the commit that production must run. It is the tip of `<base>` after `git fetch <base.remote> <base.branch>`, and the merge SHA in the check of a [deploy by command](#deploy-by-command). Run the command in the main checkout as the config gives it, in place of `<deploy.version_command>`:
+`<tip>` is the commit that production must run. It is the tip of `<base>` after `git fetch <base.remote> <base.branch>`, and the merge SHA in the check of a [deploy by command](#deploy-by-command). Put the command as the config gives it in place of `<deploy.version_command>`. The line `SHIP_FEATURES_COMMAND` ends it:
 
 ```bash
-(cd "<main checkout>" && <deploy.version_command>
-) > "<run directory>/production.out"
-sh "<skill>/scripts/production.sh" "<main checkout>" <tip> $? < "<run directory>/production.out"
+sh "<skill>/scripts/production.sh" "<main checkout>" <tip> "<run directory>/production" <<'SHIP_FEATURES_COMMAND'
+<deploy.version_command>
+SHIP_FEATURES_COMMAND
 ```
 
-[production.sh](scripts/production.sh) prints one JSON line with `result`, `sha`, `tip`, `exit` and `output`, the stdout of the command:
+[production.sh](scripts/production.sh) runs the command with `sh -c` in the main checkout, with its stdout in `production.out` and its stderr in `production.err` of the run directory. At 120 seconds, or at `SHIP_FEATURES_READ_LIMIT` seconds, it stops the command as `deploy.sh` stops a [deploy by command](#deploy-by-command). It prints one JSON line with `result`, `sha`, `tip`, `exit`, `time_limit`, `output` (the stdout) and `errors` (the stderr):
 
 | `result` | Exit | Meaning |
 |---|---|---|
 | `current` | 0 | The production commit is `<tip>`. Production is current |
 | `behind` | 1 | The production commit is an ancestor of `<tip>` |
 | `off_base` | 2 | The production commit is not `<tip>` and not an ancestor of it, or the clone does not have it |
-| `unreadable` | 3 | The command exited non-zero, or its stdout is not one SHA of 40 lowercase hex characters. Stderr does not count |
+| `unreadable` | 3 | The command exited non-zero, passed its time limit, or its stdout is not one SHA of 40 lowercase hex characters. Stderr does not count |
 
-`unreadable` and `off_base` are failed reads. A failed read merges nothing, and writes a `pause` with `production_unreadable`. `detail` has the command, its stdout and its stderr, or the SHA that is not on the base. In preflight and Resume, a failed read ends the call with the same text. The check of a deploy by command has its own rule.
+`unreadable` and `off_base` are failed reads. A failed read merges nothing, and writes a `pause` with `production_unreadable`. `detail` has the command, `output`, `errors` and `time_limit`, or the SHA that is not on the base. In preflight and Resume, a failed read ends the call with the same text. The check of a deploy by command has its own rule.
 
 The orchestrator runs `deploy.command` and `deploy.version_command` as the config gives them. It reads, prints and copies no file that they read.
 
@@ -180,7 +180,11 @@ Without `deploy.workflow`, only the first row applies, and a passed `ci.workflow
 
 ## Deploy by command
 
-With `deploy.command`, the run deploys each merge from the machine. [After the merge](#after-the-merge) runs these points one time for each `merge_sha`. When `deploys` has a record with this `merge_sha`, continue that record: a record with `started` null at point 2, a record with `result` null at point 4, and each other record at point 7. Never start a second deploy of one merge.
+With `deploy.command`, the run deploys each merge from the machine. [After the merge](#after-the-merge) runs these points one time for each `merge_sha`. When `deploys` has a record with this `merge_sha`, continue that record at the point that this filter prints. `1` means that no record exists. Never start a second deploy of one merge:
+
+```bash
+jq -r --arg m "<merge_sha>" '[.deploys[] | select(.merge_sha == $m)] | first | if . == null then 1 elif .started == null then 2 elif .result == null then 4 elif .result == "passed" then 7 else 8 end' "<run directory>/run.json"
+```
 
 1. **Record.** Add 1 to `deploy` of the ledger. `<k>` is the new value. `<deploy worktree>` is the absolute path `<main checkout>/<worktree_dir>/<run id>.deploy-<k>`, by the pattern of a [probe](SKILL.md#probes). `<out prefix>` is `<run directory>/deploy-<k>`. Add a record to `deploys` with `k`, `slice`, `pr`, `merge_sha`, `<out prefix>.log` in `log`, and null in `started`, `ended`, `exit`, `version` and `result`. Write `deploy <k> of <merge_sha>` in `next`, and write the ledger.
 2. **Worktree.** Run `git fetch <base.remote> <base.branch>`. Then create a detached worktree at the merge SHA. No Git hook of the repository runs. When the path exists from an earlier try of this deploy, use it. A failure is a failed deploy, with the output in the cause:
@@ -204,7 +208,8 @@ With `deploy.command`, the run deploys each merge from the machine. [After the m
    git -C "<main checkout>" worktree remove --force "<deploy worktree>"
    ```
 
-7. **Result.** A passed deploy is a passed wait of [After the merge](#after-the-merge), point 2. With hammer on, it also writes `<k>` to `cleared_by` of each record of `failures` that has none. With hammer off, a failed deploy stops the whole run, as **Hammer off** says. With hammer on, a failed deploy adds one record to `failures` with the slice, the pull request, the merge SHA, the kind `time_limit` or `failed`, null in `workflow_run_id` and `workflow_run_url`, its log in `log`, the cause in one sentence, `unsure` false and `cleared_by` null. Then the run continues.
+7. **Result.** A passed deploy is a passed wait of [After the merge](#after-the-merge), point 2. With hammer on, it also writes `<k>` to `cleared_by` of each record of `failures` that has none. With hammer off, a failed deploy stops the whole run, as **Hammer off** says. With hammer on, a failed deploy adds one record to `failures`, when `failures` has none with this merge SHA, with the slice, the pull request, the merge SHA, the kind `time_limit` or `failed`, null in `workflow_run_id` and `workflow_run_url`, its log in `log`, the cause in one sentence, `unsure` false and `cleared_by` null. Then the run continues.
+8. **Repair.** A record with `failed` or `time_limit` comes from an earlier call. Read the production commit as [Production by command](#production-by-command) says. `current` means that production runs the tip of the base, and so the merge, for example after a deploy by hand. Then the wait of [After the merge](#after-the-merge), point 2, passes, and the record keeps its result. Each other result is the failed deploy of point 7 again.
 
 ## Guard for migrations
 

@@ -3,7 +3,7 @@ set -u
 root=$(cd "$(dirname "$0")/.." && pwd)
 fail() { echo "  production_test: $*" >&2; exit 1; }
 tmp=$(cd "$(mktemp -d)" && pwd -P)
-trap 'rm -rf "$tmp"' EXIT
+trap 'exec 2> /dev/null; [ -s "$tmp/sleeper" ] && kill -9 "$(cat "$tmp/sleeper")"; rm -rf "$tmp"' EXIT
 repo="$tmp/my shop" run="$tmp/run dir"
 mkdir -p "$run"
 git init -q -b main "$repo" || fail "cannot create the test repository"
@@ -20,11 +20,17 @@ sed -e "s|<main checkout>|$repo|g" -e "s|<run directory>|$run|g" -e "s|<skill>|$
 
 read_with() {
   printf '%s\n' "$1" > "$tmp/version.sh"
-  (cd "$tmp" && sh "$tmp/block.sh" > "$tmp/out" 2> "$tmp/err")
+  rm -f "$tmp/code"
+  (cd "$tmp" && sh "$tmp/block.sh" > "$tmp/out" 2> "$tmp/err"; echo $? > "$tmp/code") &
+  i=0
+  while [ ! -s "$tmp/code" ] && [ "$i" -lt 15 ]; do sleep 1; i=$((i + 1)); done
+  [ -s "$tmp/code" ] || fail "$2 does not end in 15 seconds"
+  wait
+  return "$(cat "$tmp/code")"
 }
 
 expect() {
-  read_with "$1"
+  read_with "$1" "$4"
   got=$?
   [ "$got" -eq "$2" ] || fail "$4 (exit $got, $2 expected): $(cat "$tmp/out" "$tmp/err")"
   [ "$(jq -r .result "$tmp/out")" = "$3" ] || fail "$4 (result is not $3): $(cat "$tmp/out")"
@@ -39,6 +45,7 @@ expect "echo $old" 1 behind "an ancestor of the tip"
 expect "echo $side" 2 off_base "a commit of another branch"
 expect "echo $unknown" 2 off_base "a SHA that the clone does not have"
 expect "echo warning >&2; echo $tip" 0 current "a warning on stderr"
+[ "$(jq -r .errors "$tmp/out")" = warning ] || fail "the read does not carry the stderr: $(cat "$tmp/out")"
 expect "echo $tip; exit 1" 3 unreadable "an exit of 1"
 [ "$(jq -r .exit "$tmp/out")" = 1 ] || fail "unreadable does not carry the exit: $(cat "$tmp/out")"
 expect ":" 3 unreadable "an empty output"
@@ -49,4 +56,10 @@ expect "printf '%s \\n' $tip" 3 unreadable "a trailing space"
 expect "echo 'bin/kamal: not found'" 3 unreadable "an error message"
 [ "$(jq -r .output "$tmp/out")" = "bin/kamal: not found" ] || fail "unreadable does not carry the stdout: $(cat "$tmp/out")"
 [ -f "$run/production.out" ] || fail "the read does not write production.out in the run directory"
+export SHIP_FEATURES_READ_LIMIT=2 SHIP_FEATURES_STOP_GRACE=1
+expect "echo $tip; sleep 300 & echo \$! > \"$tmp/sleeper\"; wait" 3 unreadable "a read that passes its time limit"
+[ "$(jq -r .time_limit "$tmp/out")" = true ] || fail "the read at its time limit has no time_limit: $(cat "$tmp/out")"
+i=0
+while kill -0 "$(cat "$tmp/sleeper")" 2> /dev/null && [ "$i" -lt 5 ]; do sleep 1; i=$((i + 1)); done
+kill -0 "$(cat "$tmp/sleeper")" 2> /dev/null && fail "the child of the version command runs after the time limit"
 exit 0

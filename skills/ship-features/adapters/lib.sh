@@ -38,6 +38,45 @@ sf_start_of() {
 
 sf_alive() { [ -n "${1:-}" ] && [ "${2:--}" != - ] || return 1; _s=$(sf_start_of "$1"); [ "$_s" = "$2" ] && return 0; [ "$_s" = '?' ] && return 2; return 1; }
 
+sf_tree() {
+  ps -A -o pid= -o ppid= | awk -v root="$1" '
+    { parent[$1] = $2 }
+    END { n = 1; list[1] = root; print root
+          for (i = 1; i <= n; i++) for (p in parent) if (parent[p] == list[i]) { list[++n] = p; print p } }'
+}
+
+sf_stop_tree() {
+  _marks=''
+  for _p in $(sf_tree "$1"); do
+    _s=$(sf_start_of "$_p")
+    case $_s in -|'?') ;; *) _marks="$_marks $_p=$_s" ;; esac
+  done
+  for _m in $_marks; do kill -TERM "${_m%%=*}" 2> /dev/null; done
+  _i=0
+  while [ "$_i" -lt "$2" ]; do
+    _alive=''
+    for _m in $_marks; do sf_alive "${_m%%=*}" "${_m#*=}" && _alive=1; done
+    [ -n "$_alive" ] || return 0
+    sleep 1
+    _i=$((_i + 1))
+  done
+  for _m in $_marks; do sf_alive "${_m%%=*}" "${_m#*=}" && kill -KILL "${_m%%=*}" 2> /dev/null; done
+  return 0
+}
+
+sf_deadline() {
+  _end=$(($(date +%s) + $3))
+  while :; do
+    sf_alive "$1" "$2"
+    [ $? -ne 1 ] || return 0
+    if [ "$(date +%s)" -ge "$_end" ]; then
+      sf_stop_tree "$1" "${SHIP_FEATURES_STOP_GRACE:-30}" 2> /dev/null
+      return 1
+    fi
+    sleep 1
+  done
+}
+
 sf_lost() {
   case "
 $sf_failed" in *"

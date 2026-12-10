@@ -10,7 +10,7 @@ The ledger of [ship-features](SKILL.md) is `run.json` in the run directory. [run
 └── runs/<run id>/
     ├── run.json                    the ledger
     ├── notice.txt                  the text of the last notice
-    ├── production.out              the stdout of the last read of deploy.version_command
+    ├── production.out, .err        the stdout and the stderr of the last read of deploy.version_command
     ├── probe-<k>-*                 the files of probe attempt k
     ├── deploy-<k>.*                the files of deploy k: .pid, .log, .out, .result.json, .exit
     └── slice-<id>/
