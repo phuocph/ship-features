@@ -68,7 +68,7 @@ sub_session:
 
 In a Claude Desktop chat, `sub_session.runner: desktop` makes each sub session a session of the app, which you can open and steer from the sidebar. It needs no flags. See [adapters/desktop.md](skills/ship-features/adapters/desktop.md).
 
-When you run the skill from a Claude Desktop chat and also from a terminal or Codex, set `sub_session.runner: auto`. Preflight then chooses `desktop` for `claude` in a Claude Desktop chat and `cli` in each other case, and the preflight message names the chosen runner and the reason. Set `sub_session.flags` for each agent that runs outside a Claude Desktop chat. See [config.md](skills/ship-features/config.md#runner).
+`sub_session.runner: auto` chooses the runner from the main agent, and needs `sub_session.flags.<agent>` whenever it chooses `cli`. See [config.md](skills/ship-features/config.md#runner).
 
 [config.md](skills/ship-features/config.md) is the reference of each key. [examples/](examples/) has a minimal config, the config of a Rails project that deploys with Kamal, a config with CI on the machine and a deploy workflow, and a config with CI and deploy on the machine.
 

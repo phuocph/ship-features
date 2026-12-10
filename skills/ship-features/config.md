@@ -10,7 +10,7 @@ sub_session:
     <agent>: ["<flag>", "<value>"]
 ```
 
-With `sub_session.runner: desktop`, the config needs no key. With `sub_session.runner: auto`, it needs the flags of each main agent that runs outside a Claude Desktop chat. See [Runner](#runner).
+With `sub_session.runner: desktop`, the config needs no key. `sub_session.runner: auto` chooses the runner from the main agent, and needs `sub_session.flags.<agent>` whenever it chooses `cli`. See [Runner](#runner).
 
 A run merges each approved pull request, unless the call has `--no-merge`. That flag is the choice of one run, and the ledger keeps it in `no_merge`. With `deploy.command`, a run deploys each merge, unless the call has `--no-deploy`. The ledger keeps that choice in `no_deploy`, and the config stays as it is.
 
