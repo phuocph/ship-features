@@ -4,3 +4,6 @@ sub_session:
 ci:
   command: bin/ci
   status_context: signoff
+
+deploy:
+  workflow: Deploy
