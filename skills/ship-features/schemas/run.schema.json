@@ -593,7 +593,8 @@
             "enum": [
               "failed",
               "not_started",
-              "time_limit"
+              "time_limit",
+              "skipped"
             ]
           },
           "workflow_run_id": {

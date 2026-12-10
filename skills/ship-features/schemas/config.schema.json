@@ -431,42 +431,6 @@
     {
       "if": {
         "required": [
-          "deploy"
-        ],
-        "properties": {
-          "deploy": {
-            "required": [
-              "workflow"
-            ],
-            "properties": {
-              "workflow": {
-                "type": "string"
-              }
-            }
-          }
-        }
-      },
-      "then": {
-        "required": [
-          "ci"
-        ],
-        "properties": {
-          "ci": {
-            "required": [
-              "workflow"
-            ],
-            "properties": {
-              "workflow": {
-                "type": "string"
-              }
-            }
-          }
-        }
-      }
-    },
-    {
-      "if": {
-        "required": [
           "ci"
         ],
         "properties": {

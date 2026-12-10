@@ -1,5 +1,4 @@
 config-partial	$.config: 'merge' is a required property	del(.config.merge)
-deploy-without-ci	$.config.ci.workflow: None is not of type 'string'	.config.deploy.workflow = "Deploy"
 empty-flags	$.config.sub_session.flags.codex: [] should be non-empty	.config.sub_session.flags.codex = []
 history-dir-1	$.config.review.history_dir: '' does not match	.config.review.history_dir = ""
 history-dir-2	$.config.review.history_dir: '.' does not match	.config.review.history_dir = "."
