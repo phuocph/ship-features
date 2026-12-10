@@ -37,7 +37,7 @@ Runs share no local state. Runs of one clone share the base branch on GitHub, th
 - `agent` is the main agent. It names the adapter of the orchestrator and of each sub session.
 - `pause` is null, or the reason why the whole run waits: `{"reason": "reviewer_quota", "slice": "order-export", "pr": 12, "since": "<time>", "detail": "<the reset time, or the two values that differ, or null>"}`.
 - `hammer` is true only with `--hammer`. A Resume writes it again from its own flags.
-- `no_merge` is true while the run merges no pull request. A new run writes true only with `--no-merge`. A Resume without `--merge` and without `--no-merge` keeps the value. `--merge` writes false, and `--no-merge` writes true. With true, the [merge gate](deploy.md#merge-gate) parks each approved pull request with `merge_off`.
+- `no_merge` is true while the run merges no pull request. A new run writes true only with `--no-merge`. A Resume without `--merge` and without `--no-merge` keeps the value. `--merge` writes false, and `--no-merge` writes true. The [merge gate](deploy.md#merge-gate) reads it, and says what a run with true does.
 - `config` is the config with each default filled. Each step and each script reads the config from here, so no script reads YAML.
 - `models` has the three roles. Each has `agent`, `model` and `effort`. `sub_session` and `reviewer` also have `confirmed`. Preflight writes the requested values. For `orchestrator`, take the three values of the `self` result. Its `session_id` goes to `orchestrator`. The probes write the reported values and set `confirmed: true`. A model flag of a later call sets `confirmed: false` for its role.
 - `order` is the build order. `requested` keeps the order of the user. Both hold slice ids.

@@ -17,3 +17,9 @@ mode false '{"hammer":false}' "" "a Resume without a flag of a ledger of 0.5.0"
 mode false '{"no_merge":true}' --merge "a Resume with --merge of a run with no_merge true"
 mode true '{"no_merge":false}' --no-merge "a Resume with --no-merge of a run with no_merge false"
 mode true '{"hammer":false}' --no-merge "a Resume with --no-merge of a ledger of 0.5.0"
+step=$(sed -n '/^## 6\. Finish the pull request$/,/^## 7\. /p' "$skill")
+[ -n "$step" ] || fail "SKILL.md has no step 6"
+if printf '%s\n' "$step" | grep -q 'merge_off'; then fail "step 6 of SKILL.md names the park reason merge_off, and only the merge gate chooses between user_item and merge_off"; fi
+gate=$(sed -n '/^## Merge gate$/,/^## Rebase$/p' "$root/skills/ship-features/deploy.md")
+off=$(printf '%s\n' "$gate" | grep -c 'point 3 finds no item, park the slice with .merge_off.')
+[ "$off" -eq 1 ] || fail "the merge gate of deploy.md parks with merge_off in $off places, 1 expected after point 3"

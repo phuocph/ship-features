@@ -195,7 +195,7 @@ Done when `approved_sha` equals the head of the pull request on GitHub, each fin
 
 ## 6. Finish the pull request
 
-Each slice whose head equals `approved_sha` runs the [merge gate](deploy.md#merge-gate). That file also has the rebase rule, the waits and hammer mode. With `no_merge` true, the gate merges nothing and parks the slice with `merge_off`.
+Each slice whose head equals `approved_sha` runs the [merge gate](deploy.md#merge-gate). That file also has the rebase rule, the waits and hammer mode.
 
 After the merge of the last pull request of the plan, set the status `merged`. For a plan with a later pull request, set the status `building`, send the `NEXT` message with the branch from `pr_branches`, write `owner: sub_session`, and wait for the next `pr_open` report. Then give each `waiting` slice whose slices are now on the base branch the status `queued`, and write its brief. A slice of this ledger is on the base branch only with the status `merged`, after the last pull request of its plan. A spec on the base branch does not free its dependents earlier.
 
@@ -297,6 +297,6 @@ No run has checked these points. On the first run that reaches one, compare it w
 - The time limits, the failure record, the merge queue check and the migration guard of [deploy.md](deploy.md).
 - The deploy by command of [deploy.md](deploy.md#deploy-by-command): `deploy.sh`, its time limit, and a Resume while it runs.
 - `deploy.workflow` without `ci.workflow`: the deploy run of a merge by its SHA, and the production commit of [deploy.md](deploy.md).
-- `--no-merge`: a run that parks each approved pull request with `merge_off`, a Resume after a merge by the user, and a Resume with `--merge`.
+- `--no-merge`: a run that parks a slice with `merge_off`, a Resume after a merge by the user, and a Resume with `--merge`.
 - A usage limit of the sub session agent.
 - The runner `desktop`: one session for each slice started on one user turn, `worktreePath` right after the start, and a background wait of many hours.

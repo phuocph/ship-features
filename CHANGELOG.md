@@ -2,7 +2,7 @@
 
 ## 0.6.0
 
-- The flag `--no-merge` starts a run that merges no pull request. For each approved pull request, the merge gate runs only its points **Pull request** and **User items**, then parks the slice with the new park reason `merge_off` and leaves the pull request open. Preflight and Resume run no deploy check for such a run. The first line of the preflight message and the final report say that the run merges nothing.
+- The flag `--no-merge` starts a run that merges no pull request. For each approved pull request, the merge gate runs only its points **Pull request** and **User items**. A pull request with a user item parks with `user_item`, as before. Each other approved pull request stays open, and its slice parks with the new park reason `merge_off`. Preflight and Resume run no deploy check for such a run. The first line of the preflight message and the final report say that the run merges nothing.
 - The ledger keeps the choice in the new field `no_merge`, so a Resume without a flag merges nothing too. `--run <run id> --merge` writes `no_merge: false`, and each slice parked with `merge_off` runs the whole merge gate. A slice parked with `merge_off` also continues after the user merges its pull request and calls `--run <run id>`. A call with both `--merge` and `--no-merge` stops before each write.
 - A config of 0.5.0 stays valid. Resume fills `no_merge` with false in a ledger of an earlier version, and that run merges as before.
 
