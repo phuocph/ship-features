@@ -1,0 +1,6 @@
+sub_session:
+  runner: desktop
+
+ci:
+  command: bin/ci
+  status_context: signoff

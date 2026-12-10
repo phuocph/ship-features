@@ -1,0 +1,5 @@
+{
+  "ci": {
+    "command": "bin/ci"
+  }
+}

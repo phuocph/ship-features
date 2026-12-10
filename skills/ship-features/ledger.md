@@ -79,7 +79,7 @@ A `pause` stops the whole run. The user owes the fix, and the slice of the pause
 | `reviewer_mismatch` | A review ran with another model or another effort than `models.reviewer` | Review point 1 |
 | `session_model_mismatch` | A turn ran with another model or another effort than `models.sub_session` | The probe of the sub session again, then the turn |
 | `deploy_failed` | The **Deploy** point of the [merge gate](deploy.md#merge-gate) found that the newest deploy run of the base failed, and hammer is off | The merge gate. The user fixes the deploy or calls the run again with `--hammer` |
-| `github_unreadable` | A GitHub read of the deploy check or the merge gate of [deploy.md](deploy.md) failed or gave nothing, or its **Base** point could not fetch the tip of the base | The merge gate |
+| `github_unreadable` | A GitHub read of the deploy check or the merge gate of [deploy.md](deploy.md) failed or gave nothing, or its **Base** point could not fetch the tip of the base. Or the read of the [CI status](deploy.md#ci-status) at point 1 of [review.md](review.md) failed or gave nothing | The merge gate, or review point 1 for a read of that point |
 
 ## Park reasons
 

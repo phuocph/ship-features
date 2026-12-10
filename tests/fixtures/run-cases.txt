@@ -30,3 +30,6 @@ review-agent-missing	$.config.review: 'agent' is a required property	del(.config
 review-agent-name	$.config.review.agent: 'Codex' does not match	.config.review.agent = "Codex"
 review-model-without-agent	$.config.review.agent: None is not of type 'string'	.config.review.model = "gpt-x"
 review-effort-without-agent	$.config.review.agent: None is not of type 'string'	.config.review.effort = "high"
+ci-command-missing	$.config.ci: 'command' is a required property	del(.config.ci.command)
+ci-status-context-missing	$.config.ci: 'status_context' is a required property	del(.config.ci.status_context)
+ci-workflow-and-context	$.config.ci.workflow: 'CI' is not of type 'null'	.config.ci.workflow = "CI" | .config.ci.command = "bin/ci" | .config.ci.status_context = "signoff"

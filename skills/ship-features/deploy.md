@@ -36,6 +36,19 @@ The deploy read has no `--branch`, because GitHub records a `workflow_run` deplo
 
 **Deploy check of preflight and Resume.** With `deploy.workflow`, read the deploy state. When the newest deploy run failed and the run has no `--hammer`, the run merges nothing onto a production that is behind. Stop, and name that run. With `--hammer`, name it in the message of preflight point 6 and continue.
 
+## CI status
+
+With `ci.status_context`, the CI result of a head is the commit status of that context. `gh pr checks` and the checks of GitHub Actions do not count. The sub session runs `ci.command` on the pushed head, as its brief says, and the command writes the status. The orchestrator never runs `ci.command`.
+
+Read the status of the head `<sha>` with these lines:
+
+```bash
+s=$(gh api --hostname <host> "repos/<repo>/commits/<sha>/status") || exit 1
+printf '%s\n' "$s" | jq -r --arg c "$(jq -r .config.ci.status_context "<run directory>/run.json")" '[.statuses[] | select(.context == $c) | .state] | first // "missing"'
+```
+
+GitHub gives the newest status of each context. The output is its state, or `missing` when the head has no status of that context. Only `success` passes. `missing`, `pending`, `failure` and `error` fail, and nothing waits, because the command writes its last status before it exits. A read that exits non-zero or prints nothing is a stop by **GitHub reads**, also at point 1 of [review.md](review.md). The `pause` keeps the point that read in `next`.
+
 ## Merge gate
 
 Each approved pull request runs the merge gate, always from its start. It runs after an approved review, after the `pr_open` report of a rebase, on a Resume, for a `deploy_behind` slice whose production is current, and after each wait inside the gate. Each run reads each value again, so a repeat is safe. No value of an earlier run counts. Between the last read and the merge, wait for nothing.
@@ -65,11 +78,13 @@ Each approved pull request runs the merge gate, always from its start. It runs a
    ```
 
    Exit 0 passes. Exit 1 of the last line means that the tip moved. Go to [Rebase](#rebase) with `<tip>`. Each other failure merges nothing, and writes a `pause` with `github_unreadable`.
-6. **Checks.** `gh pr checks <number>` on `approved_sha`:
+6. **Checks.** With `ci.status_context`, read the [CI status](#ci-status) of `approved_sha`. `success` passes, and each other output is a failed check. Without `ci.status_context`, run `gh pr checks <number>` on `approved_sha`:
    - Exit 0 passes.
    - The output "no checks reported" passes only when the config has no `ci.workflow`. With `ci.workflow`, it is a failed check.
    - A pending check: wait with `gh pr checks <number> --watch` as [Turns](SKILL.md#turns) waits for a command, then run the merge gate again.
-   - Each other non-zero exit is a failed check. Send the `CHECKS` message and write `owner: sub_session`. The fix gives a new head and a new round.
+   - Each other non-zero exit is a failed check.
+
+   A failed check merges nothing. Send the `CHECKS` message and write `owner: sub_session`. The fix gives a new head and a new round.
 7. **Merge.** Write `merge <number> at <approved_sha>` in `next`. Then run `gh pr merge <number> --repo <host>/<repo> --<merge.method> --match-head-commit <approved_sha>`. The command has no `--auto`. `--match-head-commit` takes the SHA of 40 characters, and GitHub merges only when the head is that SHA. Then run [After the merge](#after-the-merge).
 
 The plugin deletes no branch. The repository setting "Automatically delete head branches" (`delete_branch_on_merge`) deletes the branch of a pull request that GitHub merged. Preflight reads it and names it in its message.
@@ -81,7 +96,7 @@ Each merge with `deploy.workflow` deploys. The start of a run is the request of 
 Only the **Base** point of the [merge gate](#merge-gate) starts a rebase.
 
 1. In the worktree, `<old base>` is `git merge-base <tip> <approved_sha>`. The pull request has merge commits when `git rev-list --merges <old base>..<approved_sha>` prints a line. Write `base_sha` (`<old base>`), the `next` "send REBASE", and a new turn out prefix to the ledger, as [Turns](SKILL.md#turns), point 1, says. Send the `REBASE` message of [session-brief.md](session-brief.md) with `<approved_sha>`. Use the merge form when the pull request has merge commits, else the rebase form. Then write the `next` "compare the ranges after the pr_open report" and `owner: sub_session`.
-2. A `pr_open` report of a pull request with `base_sha` comes back here, not to a review round. `<new base>` is `git merge-base <base.remote>/<base.branch> <new head>` after a fetch. The shortcut applies only when neither `<base_sha>..<approved_sha>` nor `<new base>..<new head>` has a merge commit, because `git range-diff` leaves out merge commits. With the shortcut, run `git range-diff <base_sha>..<approved_sha> <new base>..<new head>` in the worktree. When each patch is the same (each line of the output has `=`), check the new head by the **Checks** point of the [merge gate](#merge-gate). A pending check waits as that point says, and then this point runs again from its start. When the checks pass, write the new head to `approved_sha`, set `base_sha` to null, and run the merge gate. A failed check sends no `CHECKS` message here. It is one of the other cases. In each other case, set `base_sha` to null and start a new round at point 1 of [review.md](review.md).
+2. A `pr_open` report of a pull request with `base_sha` comes back here, not to a review round. `<new base>` is `git merge-base <base.remote>/<base.branch> <new head>` after a fetch. The shortcut applies only when neither `<base_sha>..<approved_sha>` nor `<new base>..<new head>` has a merge commit, because `git range-diff` leaves out merge commits. With the shortcut, run `git range-diff <base_sha>..<approved_sha> <new base>..<new head>` in the worktree. When each patch is the same (each line of the output has `=`), check the new head by the **Checks** point of the [merge gate](#merge-gate), with the new head in place of `approved_sha`. A pending check waits as that point says, and then this point runs again from its start. When the checks pass, write the new head to `approved_sha`, set `base_sha` to null, and run the merge gate. A failed check sends no `CHECKS` message here. It is one of the other cases. In each other case, set `base_sha` to null and start a new round at point 1 of [review.md](review.md).
 3. A `blocked` report after a `REBASE` message with a `DROPPED:` line parks the slice with `needs_user`, when the head on GitHub and the head of the worktree are both `<approved_sha>`. Put the line and the `range-diff` output of the report in `reason`. Another round on that head would get the same rebase. Each other `blocked` report after a `REBASE` message, for example a push that GitHub rejected because the branch has a commit that the worktree has not, sets `base_sha` to null and starts a new round at point 1 of [review.md](review.md).
 
 ## After the merge
@@ -130,6 +145,11 @@ At the **Deploy** point of the [merge gate](#merge-gate), read each file of `gh 
 Each slice that needs the parked slice stays `waiting`. Each other slice continues. On a later turn, a slice with `deploy_behind` runs the [merge gate](#merge-gate) when production is current. The park holds nothing that another run waits for.
 
 ## Final report
+
+With `deploy.workflow` null, the run deploys nothing. The final report has a merge section right after the run id:
+
+- Each merged pull request of the run, with its `merge_sha`, or the line that the run merged nothing.
+- The tip of `<base>` after a fetch, and whether it is ready to deploy. The tip is ready only when it is the `merge_sha` of a pull request of the run and, with `ci.workflow`, the newest run of `gh run list --workflow "<ci.workflow>" --commit <tip> --event push --json status,conclusion` has the status `completed` and the conclusion `success`. Then the user deploys this commit. In each other case, the section says that the tip is not ready to deploy, and names the cause: a run of `ci.workflow` that failed or did not end, a read that failed, or a tip that the run did not merge.
 
 With hammer on, the final report has a deploy section right after the run id:
 

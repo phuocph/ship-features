@@ -5,3 +5,6 @@ review-priority-range.json	$.findings[0].priority: 4 is greater than the maximum
 review-start-line.json	$.findings[0].start_line: 0 is less than the minimum of 1
 config-model-without-agent.json	$.review: 'agent' is a required property
 config-effort-without-agent.json	$.review: 'agent' is a required property
+config-ci-command-alone.json	$.ci: 'status_context' is a required property
+config-ci-context-alone.json	$.ci: 'command' is a required property
+config-ci-workflow-and-context.json	$.ci.workflow: 'CI' is not of type 'null'
