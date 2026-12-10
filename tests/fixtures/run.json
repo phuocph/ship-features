@@ -102,6 +102,8 @@
     },
     "deploy": {
       "workflow": null,
+      "command": null,
+      "version_command": null,
       "start_limit_minutes": 5,
       "limit_minutes": 35,
       "guard": null
@@ -233,5 +235,20 @@
       "prs": []
     }
   },
-  "failures": []
+  "failures": [],
+  "deploy": 1,
+  "deploys": [
+    {
+      "k": 1,
+      "slice": "order-export",
+      "pr": 12,
+      "merge_sha": "4b825dc642cb6eb9a060e54bf8d69288fbee4904",
+      "started": 1765011600,
+      "ended": 1765011795,
+      "exit": 0,
+      "version": "4b825dc642cb6eb9a060e54bf8d69288fbee4904",
+      "result": "passed",
+      "log": "/work/shop/tmp/ship-features/runs/20261206-0930-a3f1c2d4/deploy-1.log"
+    }
+  ]
 }

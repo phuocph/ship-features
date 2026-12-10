@@ -1,0 +1,5 @@
+{
+  "deploy": {
+    "version_command": "bin/kamal app version -q"
+  }
+}

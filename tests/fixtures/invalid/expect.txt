@@ -8,3 +8,6 @@ config-effort-without-agent.json	$.review: 'agent' is a required property
 config-ci-command-alone.json	$.ci: 'status_context' is a required property
 config-ci-context-alone.json	$.ci: 'command' is a required property
 config-ci-workflow-and-context.json	$.ci.workflow: 'CI' is not of type 'null'
+config-deploy-command-alone.json	$.deploy: 'version_command' is a required property
+config-deploy-version-alone.json	$.deploy: 'command' is a required property
+config-deploy-workflow-and-command.json	$.deploy.workflow: 'Deploy' is not of type 'null'

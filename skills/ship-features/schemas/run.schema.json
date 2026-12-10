@@ -66,7 +66,8 @@
                 "session_model_mismatch",
                 "agent_quota",
                 "deploy_failed",
-                "github_unreadable"
+                "github_unreadable",
+                "production_unreadable"
               ]
             },
             "slice": {
@@ -627,6 +628,12 @@
               "null"
             ]
           },
+          "log": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "cause": {
             "type": "string"
           },
@@ -638,6 +645,83 @@
               "integer",
               "null"
             ]
+          }
+        }
+      }
+    },
+    "deploy": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "deploys": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "k",
+          "slice",
+          "pr",
+          "merge_sha",
+          "started",
+          "ended",
+          "exit",
+          "version",
+          "result",
+          "log"
+        ],
+        "properties": {
+          "k": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "slice": {
+            "type": "string"
+          },
+          "pr": {
+            "type": "integer"
+          },
+          "merge_sha": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{40}$"
+          },
+          "started": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0
+          },
+          "ended": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0
+          },
+          "exit": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "version": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "result": {
+            "enum": [
+              null,
+              "passed",
+              "failed",
+              "time_limit"
+            ]
+          },
+          "log": {
+            "type": "string",
+            "pattern": "^/"
           }
         }
       }
@@ -661,7 +745,9 @@
     "order",
     "answers",
     "slices",
-    "failures"
+    "failures",
+    "deploy",
+    "deploys"
   ],
   "$defs": {
     "resolved_config": {
@@ -768,7 +854,9 @@
             "workflow",
             "start_limit_minutes",
             "limit_minutes",
-            "guard"
+            "guard",
+            "command",
+            "version_command"
           ],
           "properties": {
             "guard": {

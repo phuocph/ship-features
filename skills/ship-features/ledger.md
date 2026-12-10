@@ -10,7 +10,9 @@ The ledger of [ship-features](SKILL.md) is `run.json` in the run directory. [run
 └── runs/<run id>/
     ├── run.json                    the ledger
     ├── notice.txt                  the text of the last notice
+    ├── production.out, .err        the stdout and the stderr of the last read of deploy.version_command
     ├── probe-<k>-*                 the files of probe attempt k
+    ├── deploy-<k>.*                the files of deploy k: .pid, .log, .out, .result.json, .exit
     └── slice-<id>/
         ├── spec.md
         ├── brief.md
@@ -23,14 +25,15 @@ The ledger of [ship-features](SKILL.md) is `run.json` in the run directory. [run
 
 ## Runs at the same time
 
-Runs share no local state. Runs of one clone share the base branch on GitHub, the pull requests, the workflow runs and the git object store. Each run reads the ledgers of other runs only to reject a slice or a branch that another open run has. Each check that guards a merge or a deploy reads GitHub right before the action ([deploy.md](deploy.md)). No run keeps a copy of the state of another run.
+Runs share no local state. Runs of one clone share the base branch on GitHub, the pull requests, the workflow runs and the git object store. Each run reads the ledgers of other runs only to reject a slice or a branch that another open run has. Each check that guards a merge or a deploy reads GitHub, or `deploy.version_command`, right before the action ([deploy.md](deploy.md)). No run keeps a copy of the state of another run.
 
 ## Fields
 
 - `ended_at` is null while the run works. The orchestrator writes the time with the final report, after the end of each turn ([End of a run](SKILL.md#7-continue-or-stop)). Resume sets it to null again.
 - `orchestrator` has `agent`, `session_id` and `updated_at`. `session_id` is the session id that `self` of the main adapter printed. `updated_at` is the time of the last ledger write. A session with another id that reads the ledger leaves it alone, unless the call has `--run <id>`. A null id matches no session.
 - `probe` counts the probe attempts of the run. `probe_path` is null, or the path of the probe worktree that exists now. [Probes](SKILL.md#probes) writes and removes it, and so does [Resume](SKILL.md#resume), point 4. `probe_launch` is null, or `{"out_prefix", "out_started"}` of the probe launch that runs now. The two launches of a probe run one after the other, so one record is enough. The end of its out prefix, `-review` or `-sub`, names the stage of the attempt.
-- `failures` has one record for each failed deploy of a merge of this run, only with hammer on. [After the merge](deploy.md#after-the-merge) writes it.
+- `failures` has one record for each failed deploy of a merge of this run, only with hammer on. [After the merge](deploy.md#after-the-merge) writes it. For a [deploy by command](deploy.md#deploy-by-command), `workflow_run_id` and `workflow_run_url` are null, `log` is the path of its log, and `cleared_by` is `k` of the deploy that passed.
+- `deploy` counts the deploys by command of the run. `deploys` has one record for each of them: `k`, `slice`, `pr`, `merge_sha`, `started` and `ended` in epoch seconds, the `exit` of the command, the stdout of the read of `deploy.version_command` in `version`, `result` and the absolute path of the log. `result` is null while the deploy runs, then `passed`, `failed` or `time_limit`. The record is never the source of the production commit. [Deploy by command](deploy.md#deploy-by-command) writes it.
 - `agent` is the main agent. It names the adapter of the orchestrator and of each sub session.
 - `pause` is null, or the reason why the whole run waits: `{"reason": "reviewer_quota", "slice": "order-export", "pr": 12, "since": "<time>", "detail": "<the reset time, or the two values that differ, or null>"}`.
 - `hammer` is true only with `--hammer`. A Resume writes it again from its own flags. The ledger has no merge mode, because each run merges.
@@ -78,7 +81,8 @@ A `pause` stops the whole run. The user owes the fix, and the slice of the pause
 | `review_failed` | Two review runs in a row failed for another cause, the preparation of point 2 gave the exit 93, 94 or 95, or the reviewer loaded only a part of `rules.file` | Review point 1 |
 | `reviewer_mismatch` | A review ran with another model or another effort than `models.reviewer` | Review point 1 |
 | `session_model_mismatch` | A turn ran with another model or another effort than `models.sub_session` | The probe of the sub session again, then the turn |
-| `deploy_failed` | The **Deploy** point of the [merge gate](deploy.md#merge-gate) found that the newest deploy run of the base failed, and hammer is off | The merge gate. The user fixes the deploy or calls the run again with `--hammer` |
+| `deploy_failed` | The **Deploy** point of the [merge gate](deploy.md#merge-gate) found that the newest deploy run of the base failed, or that the production commit of `deploy.version_command` is behind the tip of the base, and hammer is off | The merge gate. The user fixes the deploy or calls the run again with `--hammer` |
+| `production_unreadable` | A read of `deploy.version_command` at the **Deploy** point of the [merge gate](deploy.md#merge-gate) failed, gave no SHA of 40 characters, or gave a commit that is not on the base. `detail` has the command and its output, or the SHA | The merge gate |
 | `github_unreadable` | A GitHub read of the deploy check or the merge gate of [deploy.md](deploy.md) failed or gave nothing, or its **Base** point could not fetch the tip of the base. Or the read of the [CI status](deploy.md#ci-status) at point 1 of [review.md](review.md) failed or gave nothing | The merge gate, or review point 1 for a read of that point |
 
 ## Park reasons

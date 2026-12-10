@@ -1,0 +1,11 @@
+sub_session:
+  runner: desktop
+
+ci:
+  command: bin/ci
+  status_context: signoff
+
+deploy:
+  command: bin/kamal deploy
+  version_command: bin/kamal app version -q
+  limit_minutes: 15
