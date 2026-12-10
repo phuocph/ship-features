@@ -44,5 +44,13 @@ has "$report" 'or with .no_deploy. true, the merge section' "step 7 of SKILL.md 
 final=$(sed -n '/^## Final report$/,$p' "$deploy")
 has "$final" 'or with .no_deploy. true, the run deploys nothing' "the merge section of deploy.md does not apply with no_deploy true"
 has "$final" 'or with .deploy\.command. and .no_deploy. false, the final report has a deploy section' "the deploy section of deploy.md applies with no_deploy true"
-has "$final" 'With .no_deploy. true and .deploy\.command., the sentence that .--no-deploy. turned the deploy off, and that the user runs .deploy\.command. in a checkout of the tip' "the merge section of deploy.md does not say that the user runs deploy.command"
+merge=$(printf '%s\n' "$final" | sed '/^With hammer on, or with /,$d')
+tip=$(printf '%s\n' "$merge" | sed -n '/^- The tip of .<base>. after a fetch/p')
+ready=${tip%%In each other case*}
+[ "$ready" != "$tip" ] || fail "the merge section of deploy.md has no tip bullet with a case that is not ready"
+has "$ready" 'Then the user deploys this commit\. With .no_deploy. true and .deploy\.command., the section says that .--no-deploy. turned the deploy off, and that the user runs .deploy\.command. in a checkout of this commit' "the ready case of the merge section of deploy.md does not say that the user runs deploy.command"
+if printf '%s\n' "${tip#*In each other case}" | grep -q 'deploy\.command'; then fail "the merge section of deploy.md names deploy.command for a tip that is not ready to deploy"; fi
+[ "$(printf '%s\n' "$merge" | grep -c 'deploy\.command. in a checkout')" -eq 1 ] || fail "the merge section of deploy.md tells the user to run deploy.command outside the ready case of the tip bullet"
+if sed -n '/^\*\*Deploy off\.\*\*/p' "$deploy" | grep -q 'The user runs'; then fail "Deploy off of deploy.md tells the user to run deploy.command without the ready condition"; fi
+has "$(sed -n '/^\*\*A run with .--no-deploy. runs no/p' "$root/README.md")" 'When the report says that the tip is ready to deploy, run .deploy\.command. in a checkout of that tip' "README.md tells the user to run deploy.command without the ready condition"
 has "$(sed -n '/^Then print these parts and stop/p' "$skill")" 'the hammer mode, .no_deploy.,' "the dry run does not print no_deploy next to the hammer mode"
