@@ -108,8 +108,6 @@ The reason of the choice is one of these:
 - "the main agent is `<agent>`", for `cli` with a main agent other than `claude`.
 - "this chat has no tool `<name>`", for `cli` with the main agent `claude`. With `auto`, a tool that the check step does not find gives `cli` and does not stop preflight.
 
-When `auto` chooses `cli` and `sub_session.flags.<main agent>` has no value, preflight stops with this message: "`sub_session.runner` is `auto`, and it chose `cli` because <reason>. Set `sub_session.flags.<main agent>`."
-
 Preflight writes the chosen runner to `config.sub_session.runner` of the ledger. The ledger never has `auto`. Each later step and [Resume](SKILL.md#resume) read only the runner of the ledger, so a run keeps its runner.
 
 ## Flags
