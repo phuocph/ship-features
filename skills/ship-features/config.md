@@ -12,7 +12,7 @@ sub_session:
 
 With `sub_session.runner: desktop`, the config needs no key.
 
-A run merges each approved pull request, unless the call has `--no-merge`. That flag is the choice of one run, and the ledger keeps it in `no_merge`.
+A run merges each approved pull request, unless the call has `--no-merge`. That flag is the choice of one run, and the ledger keeps it in `no_merge`. With `deploy.command`, a run deploys each merge, unless the call has `--no-deploy`. The ledger keeps that choice in `no_deploy`, and the config stays as it is.
 
 ## Keys
 

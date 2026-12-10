@@ -139,6 +139,9 @@
     "no_merge": {
       "type": "boolean"
     },
+    "no_deploy": {
+      "type": "boolean"
+    },
     "config": {
       "allOf": [
         {
@@ -743,6 +746,7 @@
     "probe_path",
     "hammer",
     "no_merge",
+    "no_deploy",
     "config",
     "models",
     "requested",

@@ -74,6 +74,8 @@ In a Claude Desktop chat, `sub_session.runner: desktop` makes each sub session a
 
 **A run with `--no-merge` merges nothing.** It leaves each approved pull request open, and the first line of the preflight message says so. The choice holds for that run, also after a Resume. To continue, merge a pull request by hand and call the skill with `--run <run id>`, or call it with `--run <run id> --merge` and the run merges each approved pull request.
 
+**A run with `--no-deploy` runs no `deploy.command`.** It merges each approved pull request and deploys nothing, and the first line of the preflight message says so. Preflight, Resume and the merge gate run no `deploy.version_command`, so a production that is behind stops nothing. The final report names each merge and the tip of the base, and you run `deploy.command` in a checkout of that tip. The choice holds for that run, also after a Resume. `--run <run id> --deploy` turns the deploy on again for each later merge, and deploys no merge that the run finished without a deploy. The flag stops a call whose config has `deploy.workflow`, because GitHub starts that workflow after each merge. It also stops a call with `--hammer`.
+
 **The plugin deletes no branch.** Turn on "Automatically delete head branches" in the settings of the repository on GitHub, so GitHub deletes the branch of each merged pull request. Preflight says whether the setting is on.
 
 ## What a run sends to a model provider
