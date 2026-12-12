@@ -24,17 +24,17 @@ A run starts at `startedAt` and a completed run ends at `updatedAt`.
 - **Order.** Read the CI list first, then the deploy list. A CI push on the base that is not completed at the first read makes the gate wait. The seconds between the end of a CI run and the deploy run that GitHub creates for it are a limit of [SKILL.md](SKILL.md#limits).
 - **One read.** The second command reads all states of the deploy runs in one call, so a run that changes its status between two reads is never lost. An empty list from the second command that exits 0 means that no deploy run exists. Then no deploy is active, and no deploy failed. A command that exits non-zero is a failed read.
 - **An active deploy** is a run of the deploy list whose `status` is not `completed`, on any branch.
-- **Deploy runs** are completed, non-skipped runs whose [source](#workflow-deploy-source) names `base.branch`. A known CI source gives deploy evidence only for a successful `push` of the configured `ci.workflow`. A child can report `success` when its deploy job is skipped. Include an unknown source as a possible deploy of the base until a newer known deploy of the base settles production.
-- **The newest deploy run** is the possible deploy of the base with the latest `updatedAt`. A rerun keeps its id and gets a new `attempt` and end time. Run this filter on the deploy list with its `source` fields filled. `null` means that the base has no deploy run. A run with `source: null` is a failed read. Name the deploy and keep any held lock.
+- **Deploy runs** are completed, non-skipped runs. A source for a deploy of the base names `base.branch`. A CI source for a deploy of the base must also be a successful `push` of the configured `ci.workflow`. Use the known `source` when there is one. With an ambiguous [source](#workflow-deploy-source), include the run when any `possible_sources` can deploy the base. With `possible_sources` null, include the run because its source history is incomplete.
+- **The newest deploy run** is the possible deploy of the base with the latest `updatedAt`. A rerun keeps its id and gets a new `attempt` and end time. Run this filter on the deploy list with source and production evidence filled. `null` means that the base has no deploy run. A run with `source: null` is a failed read. A run with `success` and no matching `production_sha` is also a failed read. Name the deploy and keep any held lock.
 
   ```bash
-  jq --arg base "<base.branch>" '[.[] | select(.status == "completed" and .conclusion != "skipped" and .source.ci_configured != false and (.source.ci_event == null or .source.ci_event == "push") and (.source.ci_conclusion == null or .source.ci_conclusion == "success") and (.source == null or .source.branch == $base))] | max_by(.updatedAt)' <deploy list>
+  jq --arg base "<base.branch>" 'def base_source: . == null or (.branch == $base and .ci_configured != false and (.ci_event == null or .ci_event == "push") and (.ci_conclusion == null or .ci_conclusion == "success")); def possible_base: if .source != null then .source | base_source else any((.possible_sources // [null])[]; base_source) end; [.[] | select(.status == "completed" and .conclusion != "skipped" and possible_base)] | max_by(.updatedAt) | if . != null and (.conclusion != "success" or .source == null or .production_sha != .source.sha) then .production_sha = null else . end' <deploy list>
   ```
-- **Production is current** when the newest deploy passed for the tip of the base and no active deploy exists. The first line of the **Base** point of the [merge gate](#merge-gate) reads the tip.
-- **The production commit** is the source SHA of the newest successful deploy of the base. Use this filter on the deploy list with its `source` fields filled. `none` means that no deploy run passed. `unverified` gives no production proof.
+- **Production is current** when `production_sha` of the newest deploy equals the tip of the base and no active deploy exists. The first line of the **Base** point of the [merge gate](#merge-gate) reads the tip.
+- **The production commit** is the verified SHA of the newest successful deploy of the base. Use this filter on the deploy list with source and production evidence filled. `none` means that no deploy run passed. `unverified` gives no production proof.
 
   ```bash
-  jq -r --arg base "<base.branch>" '[.[] | select(.status == "completed" and .conclusion == "success" and .source.ci_configured != false and (.source.ci_event == null or .source.ci_event == "push") and (.source.ci_conclusion == null or .source.ci_conclusion == "success") and (.source == null or .source.branch == $base))] | max_by(.updatedAt) | if . == null then "none" elif .source == null then "unverified" else .source.sha end' <deploy list>
+  jq -r --arg base "<base.branch>" 'def base_source: . == null or (.branch == $base and .ci_configured != false and (.ci_event == null or .ci_event == "push") and (.ci_conclusion == null or .ci_conclusion == "success")); def possible_base: if .source != null then .source | base_source else any((.possible_sources // [null])[]; base_source) end; [.[] | select(.status == "completed" and .conclusion == "success" and possible_base)] | max_by(.updatedAt) | if . == null then "none" elif .source == null or .production_sha == null or .production_sha != .source.sha then "unverified" else .production_sha end' <deploy list>
   ```
 
   When no deploy run passed, there is no production commit.
@@ -65,7 +65,9 @@ Start with the newest deploy by `updatedAt` for a production read, or with the d
 
 Read another page of the workflow-runs API when the oldest row on the deploy page was created at or after the earliest candidate completion. Include children created in the same second. Continue until the page reaches before the earliest relevant completion or there are no more rows. Read more CI history when a candidate window needs it. Leave a source unknown when a needed read fails. An older child read for context alone does not enter the production results. If the newest run is a known non-deploy, move to the next newest one.
 
-Within that history, a child uses a source only when one attempt remains after earlier matches. An ambiguous child can have used any of its remaining candidates. A tied creation time proves no match. Apply this filter to the deploys under review. Pass earlier children as `<preceding deploys JSON>`, or `[]` when none are needed. The result keeps the input deploys and adds `source`. [Deploy state](#deploy-state) says which sources give production evidence.
+Within that history, use each CI attempt for at most one child. An attempt can explain a child only if the related children created at or before the same time can also have distinct attempts. An earlier pair can rule out both of its candidates for a later child even when neither child's source is known. Incomplete or inconsistent related history gives no proof. Leave `eligibleWorkflows` absent on an affected child when a needed history read fails.
+
+Apply this filter to the deploys under review. Pass earlier children as `<preceding deploys JSON>`, or `[]` when none are needed. The result keeps the input deploys. `possible_sources` gives the attempts that can explain each child, or `null` when attribution lacks enough evidence. `source` is the only possible attempt when the child has no creation-time tie. [Deploy state](#deploy-state) says which sources give production evidence.
 
 ```bash
 jq --argjson ci "<CI list JSON>" --argjson limit "<deploy start limit minutes>" --argjson preceding "<preceding deploys JSON>" '
@@ -77,46 +79,106 @@ jq --argjson ci "<CI list JSON>" --argjson limit "<deploy start limit minutes>" 
     else null end;
   def allows($list; $value):
     if ($list | type) == "array" then ($list | index($value)) != null else true end;
-  def related($groups; $index):
-    $groups[$index] as $target
-    | reduce ($groups[:$index] | reverse[]) as $earlier (
-        {needed: $target.candidates, history: [$target]};
-        .needed as $needed
-        | if any($earlier.candidates | keys_unsorted[]; $needed[.] != null)
-          then .needed += $earlier.candidates | .history += [$earlier] else . end
-      ) | .history | reverse;
-  def match_source($history):
-    reduce $history[] as $group (
-      {used: {}, possible: {}, source: null};
-      .used as $used
-      | [$group.candidates | keys_unsorted[] | select($used[.] != true)] as $keys
-      | ($keys[0] // "") as $key
-      | $group.candidates[$key] as $ci_run
-      | (if $group.confirmed and ($keys | length) == 1 and .possible[$key] != true
-             and ($ci_run.event | type == "string" and length > 0)
-             and ($ci_run.conclusion | type == "string" and length > 0)
-             and ($ci_run.configured | type) == "boolean"
-         then $ci_run | source($ci_run) else null end) as $source
-      | .source = $source
-      | if $source == null then .possible += ($keys | map({key: ., value: true}) | from_entries)
-        else .used[$key] = true end
-    ) | .source;
+  def related($groups; $index; $id):
+    ($groups[$index].children[] | select(.id == $id)) as $target
+    | [$groups[:($index + 1)][].children[] | select(.id != $id)] as $earlier
+    | {needed: $target.candidates, history: {}}
+    | until(.complete;
+        (.needed | length) as $count
+        | reduce ($earlier | reverse[]) as $child (.;
+            .needed as $needed
+            | if .history[$child.id] or (any($child.candidates | keys_unsorted[]; $needed[.]) | not)
+              then . else .history[$child.id] = true | .needed += $child.candidates end)
+        | .complete = ((.needed | length) == $count))
+    | .history as $history | [$earlier[] | select($history[.id])] + [$target];
+  def assign($children; $id; $state):
+    # Try to free an attempt by moving its current child to another attempt.
+    reduce ($children[$id].candidates | keys_unsorted[]) as $key ($state;
+      if .found or .seen[$key] then . else
+        .seen[$key] = true
+        | .matches[$key] as $owner
+        | if $owner == null then .found = true else assign($children; $owner; .) end
+        | if .found then .matches[$key] = $id else . end
+      end);
+  def ci_source:
+    if (.event | type == "string" and length > 0) and (.conclusion | type == "string" and length > 0)
+       and (.configured | type) == "boolean"
+    then source(.) else null end;
+  def possible_sources($children; $id):
+    if any($children[]; .confirmed | not) then null else
+        ($children | map({key: .id, value: .}) | from_entries) as $by_id
+        | (reduce ($children[] | select(.id != $id)) as $child ({};
+            if . == null then null else
+              assign($by_id; $child.id; {matches: ., seen: {}, found: false})
+              | if .found then .matches else null end
+            end)) as $assigned
+        | if $assigned == null then null else
+            # Reserve each target edge in turn. Keep it if the other children still fit.
+            [$by_id[$id].candidates | to_entries[] as $edge
+              | $assigned[$edge.key] as $owner
+              | select($owner == null
+                       or (assign($by_id; $owner; {matches: $assigned, seen: {($edge.key): true}, found: false}) | .found))
+              | $edge.value | ci_source]
+            | if length > 0 and all(.[]; . != null) then . else null end
+          end
+      end;
   ($limit * 60) as $seconds
   | [$ci[] | select(.status == "completed") | . + {ended: (.updatedAt | fromdateiso8601)}] as $attempts
   | ((. + $preceding) | unique_by(.databaseId) | map(select(.event == "workflow_run")) | group_by(.createdAt)
-     | map(. as $group | (.[0].createdAt | fromdateiso8601) as $created
-       | {time: .[0].createdAt,
-          confirmed: (length == 1 and (.[0].eligibleBranches | type) == "array" and (.[0].eligibleWorkflows | type) == "array"),
-          candidates: ([$attempts[] | .headBranch as $branch | .workflowDatabaseId as $workflow
-            | select(.ended <= $created and .ended >= $created - $seconds
-                     and any($group[]; allows(.eligibleBranches; $branch) and allows(.eligibleWorkflows; $workflow)))
-            | {key: ([.databaseId, .attempt] | @json), value: .}] | from_entries)})) as $groups
+     | map(.[0].createdAt as $time | ($time | fromdateiso8601) as $created
+       | {time: $time, children: map(. as $child | {id: (.databaseId | tostring),
+            confirmed: ((.eligibleBranches | type) == "array" and (.eligibleWorkflows | type) == "array"),
+            candidates: ([$attempts[] | .headBranch as $branch | .workflowDatabaseId as $workflow
+              | select(.ended <= $created and .ended >= $created - $seconds
+                       and ($child | allows(.eligibleBranches; $branch) and allows(.eligibleWorkflows; $workflow)))
+              | {key: ([.databaseId, .attempt] | @json), value: .}] | from_entries)})})) as $groups
   | ($groups | map(.time)) as $times
-  | map(.createdAt as $time
-        | .source = (if .event == "workflow_run" then match_source(related($groups; ($times | index($time))))
-                 elif .event != null then source(null)
-                 else null end))
+  | map(if .event == "workflow_run" then
+          .createdAt as $time | ($times | index($time)) as $index | (.databaseId | tostring) as $id
+          | possible_sources(related($groups; $index; $id); $id) as $possible
+          | .possible_sources = $possible
+          | .source = (if ($groups[$index].children | length) == 1 and ($possible | length) == 1
+                       then $possible[0] else null end)
+        else
+          (if .event != null then source(null) else null end) as $source
+          | .source = $source | .possible_sources = (if $source == null then null else [$source] end)
+        end)
 ' <deploy list>
+```
+
+### Workflow production proof
+
+For the newest possible production run with a known source and a green workflow, fill `production_sha` with the SHA that reached production. Read the workflow file at the deploy run's `headSha` as in [Workflow deploy source](#workflow-deploy-source).
+
+- **Job.** Trace the action that ships to production and the code or artifact it ships. For example, a deploy of the checked-out code can use a checkout pinned to the triggering CI's `head_sha`. For a direct push, the default checkout can use the push SHA. Use the SHA that the deploy actually uses. Set `job` and `step` to the names shown in the job results, and `sha` to that SHA. Set `step` to an empty string only when success of the whole job proves it shipped that SHA. A step that can report success after ignoring a deploy error gives no proof. Use the jobs from the deploy run's exact `attempt`. [GitHub jobs API](https://docs.github.com/en/rest/actions/workflow-jobs#list-jobs-for-a-workflow-run-attempt)
+- **Deployment record.** Identify the production environment from the workflow or the deployment's `production_environment` flag. Read the environment across SHAs to find its current record. Set `deployment` to the record's `sha` and latest `state`. Set its `reported_by_deploy` to true when the actual release action reported that status. An environment status that reports the enclosing job's result needs the job proof above. [Deployments API](https://docs.github.com/en/rest/deployments/deployments#list-deployments), [Deployment statuses API](https://docs.github.com/en/rest/deployments/statuses#list-deployment-statuses), [GitHub environments](https://docs.github.com/en/actions/how-tos/deploy/configure-and-manage-deployments/manage-environments#how-environments-relate-to-deployments)
+
+```bash
+jobs=$(gh api --hostname <host> --paginate --slurp "repos/<repo>/actions/runs/<deploy id>/attempts/<deploy attempt>/jobs?per_page=100") || exit 1
+printf '%s\n' "$jobs" | jq '[.[].jobs[]]'
+gh api --hostname <host> "repos/<repo>/deployments?environment=<production environment>&per_page=100"
+gh api --hostname <host> "repos/<repo>/deployments/<deployment id>/statuses"
+```
+
+Pass the established evidence to this filter. Use `{}` for missing evidence and `[]` when no job read supplies evidence. A `null` result for `production_sha` means production is unverified.
+
+```bash
+jq --argjson jobs "<attempt jobs JSON>" --argjson evidence "<production evidence JSON>" '
+  def succeeded: .status == "completed" and .conclusion == "success";
+  def shipped:
+    [$jobs[] | select(.name == $evidence.job)] as $matches
+    | ($matches | length) == 1 and ($matches[0] | succeeded)
+      and ($evidence.step == "" or
+           ([$matches[0].steps[]? | select(.name == $evidence.step)] | length == 1 and (.[0] | succeeded)));
+  .source.sha as $sha
+  | .production_sha = (
+      if ($sha | type) == "string" and ($sha | test("^[0-9a-f]{40}$")) and
+         (($evidence.deployment.sha == $sha and $evidence.deployment.state == "success"
+           and $evidence.deployment.reported_by_deploy == true) or
+          ($evidence.sha == $sha and ($evidence.job | type == "string" and length > 0)
+           and ($evidence.step | type) == "string" and shipped))
+      then $sha else null end)
+' <deploy run>
 ```
 
 ## Production by command
@@ -279,7 +341,7 @@ gh run view <workflow run id> --json status,conclusion,attempt,headSha,url
 
 Without `deploy.workflow`, only the first row applies, and a passed `ci.workflow` run ends the wait. Without `ci.workflow`, the first row does not apply.
 
-**Verify a workflow deploy.** When a successful deploy belongs to a pull request that holds the lock, read [Production of a merge](#production-of-a-merge) again. Count the deploy as passed only when the production SHA equals `merge_sha`. When the read succeeds but gives a different SHA or none, handle a failed deploy with the kind `failed` and include the production result in the cause. On a failed read, write a `pause` with `github_unreadable`. Keep the recorded wait and lock. A read-only workflow wait for a merge that has no lock uses the workflow result.
+**Verify a workflow deploy.** When a green workflow belongs to a pull request that holds the lock, read [Production of a merge](#production-of-a-merge) again. Count the deploy as passed only when the proven production SHA equals `merge_sha`. When the read gives a different SHA or none, handle a failed deploy with the kind `failed` and include the production result in the cause. When the read fails or the newest success has no production proof, write a `pause` with `github_unreadable`. Name the run and the missing proof. Keep the recorded wait and lock, also with hammer on. A read-only workflow wait for a merge that has no lock uses the workflow result.
 
 **Hammer mode.** Read `hammer` of the ledger before each step of these waits, because a Resume can change it.
 
@@ -311,7 +373,7 @@ On `true`, write `After the merge: rerun <workflow run id> from attempt <observe
 
 ## Production of a merge
 
-Fetch the tip of the base. With `deploy.command`, read the production SHA by [Production by command](#production-by-command), with the fetched tip as `<tip>`. With `deploy.workflow`, wait for an active deploy of the base or of unknown source with the limits of [After the merge](#after-the-merge). Then read the newest deploy from [Deploy state](#deploy-state). A successful newest run with a known source gives its `source.sha`. A valid production SHA is on the base. Check ancestry with `git -C "<main checkout>" merge-base --is-ancestor "<ancestor sha>" "<descendant sha>"`. Exit 0 proves ancestry. Exit 1 means there is no ancestry. A failure to fetch or read gives no proof.
+Fetch the tip of the base. With `deploy.command`, read the production SHA by [Production by command](#production-by-command), with the fetched tip as `<tip>`. With `deploy.workflow`, wait for an active deploy of the base or of unknown source with the limits of [After the merge](#after-the-merge). Then read the newest deploy from [Deploy state](#deploy-state). A green newest run gives a production SHA only with [Workflow production proof](#workflow-production-proof). An unverified deploy is a failed read. A valid production SHA is on the base. Check ancestry with `git -C "<main checkout>" merge-base --is-ancestor "<ancestor sha>" "<descendant sha>"`. Exit 0 proves ancestry. Exit 1 means there is no ancestry. A failure to fetch or read gives no proof.
 
 ## Deploy repair
 

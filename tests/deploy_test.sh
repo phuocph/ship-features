@@ -39,7 +39,7 @@ state failed "$(run main completed success 2026-12-01T11:00:00Z),$(run main comp
 state pending "$(run main completed failure 2026-12-01T10:00:00Z),$(run main queued '' 2026-12-01T11:00:00Z)" "a failed run, then a queued dispatch"
 production_filter=$(sed -n "s/^ *jq -r --arg base \"<base.branch>\" '\(.*\)' <deploy list>\$/\1/p" "$root/skills/ship-features/deploy.md")
 [ "$(printf '%s\n' "$production_filter" | grep -c .)" -eq 1 ] || fail "deploy.md has no single filter of the production commit"
-deploy() { printf '{"headBranch":"%s","headSha":"%s","source":{"branch":"%s","sha":"%s"},"status":"%s","conclusion":"%s","updatedAt":"%s"}' "$1" "$2" "$1" "$2" "$3" "$4" "$5"; }
+deploy() { printf '{"headBranch":"%s","headSha":"%s","source":{"branch":"%s","sha":"%s"},"production_sha":"%s","status":"%s","conclusion":"%s","updatedAt":"%s"}' "$1" "$2" "$1" "$2" "$2" "$3" "$4" "$5"; }
 production() {
   got=$(printf '[%s]' "$2" | jq -r --arg base "$base" "$production_filter") || fail "the production filter failed on $3"
   [ "$got" = "$1" ] || fail "$3 gives $got, $1 expected"
@@ -61,7 +61,7 @@ source_filter=${source_filter:-.}
 release_sha=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
 main_sha=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
 release_ci='{"databaseId":41,"attempt":1,"workflowDatabaseId":101,"configured":true,"event":"push","headBranch":"release","headSha":"'$release_sha'","status":"completed","conclusion":"success","updatedAt":"2026-12-01T10:00:00Z"}'
-workflow_deploy='{"databaseId":42,"event":"workflow_run","headBranch":"main","headSha":"'$main_sha'","status":"completed","conclusion":"success","createdAt":"2026-12-01T10:00:05Z","startedAt":"2026-12-01T10:05:00Z","updatedAt":"2026-12-01T10:06:00Z","eligibleBranches":["release","feature/x"],"eligibleWorkflows":[101]}'
+workflow_deploy='{"databaseId":42,"event":"workflow_run","headBranch":"main","headSha":"'$main_sha'","status":"completed","conclusion":"success","createdAt":"2026-12-01T10:00:05Z","startedAt":"2026-12-01T10:05:00Z","updatedAt":"2026-12-01T10:06:00Z","eligibleBranches":["release","feature/x"],"eligibleWorkflows":[101],"production_sha":"'$release_sha'"}'
 workflow_production() {
   got=$(printf '[%s]' "$3" | jq -r --arg base release --argjson ci "[$2]" --argjson limit 5 --argjson preceding '[]' "($source_filter) | ($production_filter)") ||
     fail "the workflow production filter failed on $4"
@@ -86,7 +86,7 @@ unknown=$(printf '%s' "$workflow_deploy" | jq -c '.databaseId = 46 | .createdAt 
 workflow_production unverified "$release_ci" "$workflow_deploy,$unknown" "a newer unknown deploy supersedes an older known success"
 workflow_latest() {
   got=$(printf '[%s]' "$3" | jq -r --arg base release --argjson ci "[$2]" --argjson limit 5 --argjson preceding '[]' "($source_filter) | ($filter) |
-    if . == null then \"none\" elif .source == null then \"unverified\" elif .conclusion == \"success\" then .source.sha else .conclusion end") ||
+    if . == null then \"none\" elif .source == null then \"unverified\" elif .conclusion == \"success\" then .production_sha // \"unverified\" else .conclusion end") ||
     fail "the newest workflow deploy filter failed on $4"
   [ "$got" = "$1" ] || fail "$4 gives $got, $1 expected"
 }
@@ -95,7 +95,7 @@ workflow_latest unverified "$release_ci" "$workflow_deploy,$unknown" "a newer un
 tip_sha=cccccccccccccccccccccccccccccccccccccccc
 fast_deploy=$(printf '%s' "$workflow_deploy" | jq -c '.startedAt = "2026-12-01T10:00:06Z" | .updatedAt = "2026-12-01T10:00:25Z"')
 next_ci=$(printf '%s' "$release_ci" | jq -c --arg sha "$tip_sha" '.databaseId = 43 | .headSha = $sha | .updatedAt = "2026-12-01T10:01:00Z"')
-next_deploy=$(printf '%s' "$workflow_deploy" | jq -c '.databaseId = 44 | .createdAt = "2026-12-01T10:01:08Z" | .startedAt = "2026-12-01T10:01:09Z" | .updatedAt = "2026-12-01T10:02:00Z"')
+next_deploy=$(printf '%s' "$workflow_deploy" | jq -c --arg sha "$tip_sha" '.databaseId = 44 | .production_sha = $sha | .createdAt = "2026-12-01T10:01:08Z" | .startedAt = "2026-12-01T10:01:09Z" | .updatedAt = "2026-12-01T10:02:00Z"')
 workflow_latest "$tip_sha" "$release_ci,$next_ci" "$next_deploy,$fast_deploy" "sequential deploys inside one start window use separate CI pushes"
 feature_pr=$(printf '%s' "$feature_ci" | jq -c '.event = "pull_request"')
 workflow_latest "$release_sha" "$release_ci,$feature_pr" "$release_only" "a nearby feature PR is outside the trigger branch filter"
@@ -107,10 +107,10 @@ pr_source=$(printf '[%s]' "$pr_child" | jq -r --argjson ci "[$earlier_pr]" --arg
 [ "$pr_source" = "$(printf '50\tpull_request\tsuccess')" ] || fail "a PR child must retain its CI id, event and conclusion"
 workflow_latest unverified "$release_ci,$feature_ci" "$workflow_deploy" "a real competing push leaves the deploy unverified"
 later_ci=$(printf '%s' "$next_ci" | jq -c '.databaseId = 45 | .headSha = ("d" * 40) | .updatedAt = "2026-12-01T10:07:00Z"')
-later_child=$(printf '%s' "$next_deploy" | jq -c '.createdAt = "2026-12-01T10:07:08Z" | .startedAt = "2026-12-01T10:07:09Z" | .updatedAt = "2026-12-01T10:07:25Z"')
 later_sha=$(printf '%s' "$later_ci" | jq -er .headSha)
+later_child=$(printf '%s' "$next_deploy" | jq -c --arg sha "$later_sha" '.production_sha = $sha | .createdAt = "2026-12-01T10:07:08Z" | .startedAt = "2026-12-01T10:07:09Z" | .updatedAt = "2026-12-01T10:07:25Z"')
 workflow_latest "$later_sha" "$release_ci,$next_ci,$later_ci" "$fast_deploy,$later_child" "an unmatched CI after the first retained child expires before a later deploy"
-another_child=$(printf '%s' "$next_deploy" | jq -c '.createdAt = "2026-12-01T10:00:08Z" | .updatedAt = "2026-12-01T10:07:00Z"')
+another_child=$(printf '%s' "$next_deploy" | jq -c --arg sha "$release_sha" '.production_sha = $sha | .createdAt = "2026-12-01T10:00:08Z" | .updatedAt = "2026-12-01T10:07:00Z"')
 workflow_latest unverified "$release_ci" "$unclear_trigger,$another_child" "a CI push that could belong to an unresolved child cannot prove a later deploy"
 unrelated_child=$(printf '%s' "$unclear_trigger" | jq -c '.eligibleBranches = ["feature/x"]')
 workflow_latest "$release_sha" "$release_ci" "$unrelated_child,$another_child" "an unresolved child from an incompatible branch cannot reserve release CI"
@@ -124,7 +124,7 @@ workflow_latest "$release_sha" "$release_ci,$failed_source" "$fast_deploy,$next_
 failed_ci_result=$(printf '[%s]' "$next_deploy" | jq -r --argjson ci "[$failed_source]" --argjson limit 5 --argjson preceding '[]' "($source_filter) | first | .source | [.ci_id, .ci_conclusion] | @tsv") || fail "read failed CI attribution"
 [ "$failed_ci_result" = "$(printf '43\tfailure')" ] || fail "a failed CI child must retain its CI id and failure conclusion"
 tip_ci=$(printf '%s' "$release_ci" | jq -c --arg sha "$tip_sha" '.databaseId = 43 | .headSha = $sha | .updatedAt = "2026-12-01T10:20:00Z"')
-tip_deploy=$(printf '%s' "$workflow_deploy" | jq -c '.databaseId = 44 | .createdAt = "2026-12-01T10:20:08Z" | .updatedAt = "2026-12-01T10:21:00Z"')
+tip_deploy=$(printf '%s' "$workflow_deploy" | jq -c --arg sha "$tip_sha" '.databaseId = 44 | .production_sha = $sha | .createdAt = "2026-12-01T10:20:08Z" | .updatedAt = "2026-12-01T10:21:00Z"')
 workflow_latest "$tip_sha" "$release_ci,$tip_ci" "$workflow_deploy,$tip_deploy" "Repair reads the newer deployed base tip through its source CI"
 failed_tip=$(printf '%s' "$tip_deploy" | jq -c '.conclusion = "failure"')
 workflow_latest failure "$release_ci,$tip_ci" "$workflow_deploy,$failed_tip" "a newer failed deploy prevents release on an older success"
