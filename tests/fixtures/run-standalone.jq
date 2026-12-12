@@ -33,5 +33,6 @@
             source_ref: "refs/heads/feature/order-export",
             published: true
           }
+        | .check_wait = {head: .rebase.head, deadline: 1796550000}
       )
   )}

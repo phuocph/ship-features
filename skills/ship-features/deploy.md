@@ -302,7 +302,7 @@ The orchestrator runs `deploy.command` and `deploy.version_command` as the confi
 
 ## CI status
 
-With `ci.status_context`, the CI result of a head is the commit status of that context. `gh pr checks` and the checks of GitHub Actions do not count. The sub session runs `ci.command` on the pushed head, as its brief says, and the command writes the status. For a standalone pull request, [Local CI](merge-pr.md#local-ci) runs the command after a rebase.
+With `ci.status_context`, the CI result of a head is the commit status of that context. `gh pr checks` and the checks of GitHub Actions do not count. The sub session runs `ci.command` on the pushed head, as its brief says, and the command writes the status. For a standalone pull request, see [Local CI](merge-pr.md#local-ci).
 
 Read the status of the head `<sha>` with these lines:
 
@@ -311,7 +311,7 @@ s=$(gh api --hostname <host> "repos/<repo>/commits/<sha>/status") || exit 1
 printf '%s\n' "$s" | jq -r --arg c "$(jq -r .config.ci.status_context "<run directory>/run.json")" '[.statuses[] | select(.context == $c) | .state] | first // "missing"'
 ```
 
-GitHub gives the newest status of each context. The output is its state, or `missing` when the head has no status of that context. Only `success` passes. `missing`, `pending`, `failure` and `error` fail, and nothing waits, because the command writes its last status before it exits. A read that exits non-zero or prints nothing is a stop by **GitHub reads**, also at point 1 of [review.md](review.md). The `pause` keeps the point that read in `next`.
+GitHub gives the newest status of each context. The output is its state, or `missing` when the head has no status of that context. Only `success` passes. **Checks** of the [merge gate](#merge-gate) says when `missing` starts local CI. `pending`, `failure` and `error` fail. A read that exits non-zero or prints nothing is a stop by **GitHub reads**, also at point 1 of [review.md](review.md). The `pause` keeps the point that read in `next`.
 
 ## Merge lock
 
@@ -333,7 +333,7 @@ On `acquired` or `owned`, keep the returned `oid` and write the continuation to 
 
 **Release.** When this pull request holds the lock, write `Release merge lock <oid> then <full continuation>` to `next`. The continuation names the next step, including its park reason or message when applicable. Then call `sh "<skill>/scripts/merge-lock.sh" release "<main checkout>" "<run directory>/run.json" <slice> <number> "<oid>"`. After `released`, write the continuation to `next` before doing it. On `changed`, read the lock. A different `oid` means the old lock is gone and the run can continue. Leave that new lock alone. If the old `oid` remains, stop with `merge_lock_error`. [Resume](SKILL.md#resume) uses the same release step.
 
-**Before a merge.** Keep the lock through [Rebase](#rebase) and through its `ci.command`. Keep it through **Checks**, including a pending check, and **Merge**. Release it before parking the slice, sending `CHECKS`, starting a new review round or ending the run. A closed pull request parks by the same release rule. If the run started a merge and cannot read whether it happened, keep the lock for [Resume](SKILL.md#resume). After any release, an open pull request starts the next merge gate from point 1.
+**Before a merge.** Keep the lock through [Rebase](#rebase) and through its `ci.command`. Handle a live or unreadable standalone local CI launch by [Wait for local CI](merge-pr.md#wait-for-local-ci). Keep it through **Checks**, including a pending check, and **Merge**. Release it before parking the slice, sending `CHECKS`, starting a new review round or ending the run. A closed pull request parks by the same release rule. If the run started a merge and cannot read whether it happened, keep the lock for [Resume](SKILL.md#resume). After any release, an open pull request starts the next merge gate from point 1.
 
 ## Merge gate
 
@@ -399,7 +399,22 @@ Each approved pull request runs the merge gate, always from its start. It runs a
    Exit 0 passes. Exit 1 of the last line means that the tip moved. Go to [Rebase](#rebase) with `<tip>`. Each other failure merges nothing, and writes a `pause` with `github_unreadable`.
 6. **Checks.** Use `approved_sha` as the check SHA. [Standalone Rebase](merge-pr.md#rebase) calls this point with its candidate SHA in place of `approved_sha`. For a standalone pull request, before and after the check read, use the **Pull request** point with the check SHA as `<expected sha>`. On any result other than `ready`, follow that result and discard the check read.
 
-   With `ci.status_context`, read the [CI status](#ci-status) of the check SHA. `success` passes, and each other output is a failed check. Without `ci.status_context`, use the GitHub checks. Set `ci_workflow_configured` to `true` when `ci.workflow` is set, else `false`.
+   With `ci.status_context`, read the [CI status](#ci-status) of the check SHA. Set `check_status` to that result. Set `standalone_current` to `true` for a standalone pull request without a pending rebase, else `false`.
+
+   ```bash
+   case "$check_status" in
+     success) printf '%s\n' passed ;;
+     missing)
+       if [ "$standalone_current" = true ]; then
+         printf '%s\n' local_ci
+       else printf '%s\n' failed; fi ;;
+     *) printf '%s\n' failed ;;
+   esac
+   ```
+
+   On `local_ci`, use [Local CI](merge-pr.md#local-ci) for the current approved head. On success, start the merge gate again with the same approval. Its fresh status read must pass.
+
+   Without `ci.status_context`, use the GitHub checks. Set `ci_workflow_configured` to `true` when `ci.workflow` is set, else `false`. For a standalone pull request whose `check_wait.head` equals the check SHA, set `check_deadline` to `check_wait.deadline` in epoch seconds. Otherwise set it to `0`.
 
    ```bash
    check_exit=0
@@ -408,7 +423,11 @@ Each approved pull request runs the merge gate, always from its start. It runs a
      0:*) printf '%s\n' passed ;;
      8:*) printf '%s\n' pending ;;
      *"no checks reported"*)
-       if [ "$ci_workflow_configured" = false ]; then printf '%s\n' passed
+       if [ "$check_deadline" -gt 0 ]; then
+         now=$(date +%s) || exit 1
+         if [ "$now" -lt "$check_deadline" ]; then printf '%s\n' registering
+         else printf '%s\n' failed; fi
+       elif [ "$ci_workflow_configured" = false ]; then printf '%s\n' passed
        else printf '%s\n' failed; fi ;;
      *) printf '%s\n' failed ;;
    esac
@@ -416,6 +435,8 @@ Each approved pull request runs the merge gate, always from its start. It runs a
    ```
 
    For `pending`, wait with `gh pr checks <number> --watch` as [Turns](SKILL.md#turns) waits for a command. Then run the merge gate again. For a standalone rebase candidate, record and return to **Verify** of [Standalone Rebase](merge-pr.md#rebase).
+
+   For `registering`, wait up to 10 seconds or the time left until `check_deadline`, whichever is less. Use the same continuation as `pending`. Keep the lock and the recorded deadline. Read the head and checks again on each wake. At the deadline, an empty result fails. Report that the checks did not appear for the check SHA.
 
    On failure, name the failed checks in [Stop without merging](merge-pr.md#stop-without-merging) for a standalone pull request. For a slice with a spec, send the `CHECKS` message and write `owner: sub_session`. The fix gives a new head and a new round.
 7. **Merge.** Write `merge <number> at <approved_sha>` in `next`. Then run `gh pr merge <number> --repo <host>/<repo> --<merge.method> --match-head-commit <approved_sha>`. The command has no `--auto`. `--match-head-commit` takes the SHA of 40 characters, and GitHub merges only when the head is that SHA. Then run [After the merge](#after-the-merge).

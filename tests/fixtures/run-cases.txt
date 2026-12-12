@@ -72,3 +72,12 @@ rebase-source-repo-url	$.slices['order-export'].prs[0].rebase.source_repo: 'http
 rebase-pull-ref	$.slices['order-export'].prs[0].rebase.source_ref: 'refs/pull/12/head' does not match	.slices["order-export"].prs[0].rebase = {head: ("1" * 40), tip: ("2" * 40), source_repo: "example/shop", source_ref: "refs/pull/12/head", published: false}
 rebase-without-published	$.slices['order-export'].prs[0].rebase: 'published' is a required property	.slices["order-export"].prs[0].rebase = {head: ("1" * 40), tip: ("2" * 40), source_repo: "example/shop", source_ref: "refs/heads/topic"}
 rebase-published-string	$.slices['order-export'].prs[0].rebase.published: 'yes' is not of type 'boolean'	.slices["order-export"].prs[0].rebase = {head: ("1" * 40), tip: ("2" * 40), source_repo: "example/shop", source_ref: "refs/heads/topic", published: "yes"}
+check-wait-without-deadline	$.slices['order-export'].prs[0].check_wait: 'deadline' is a required property	.slices["order-export"].prs[0].check_wait = {head: ("1" * 40)}
+check-wait-head-short	$.slices['order-export'].prs[0].check_wait.head: 'abc' does not match	.slices["order-export"].prs[0].check_wait = {head: "abc", deadline: null}
+check-wait-deadline-negative	$.slices['order-export'].prs[0].check_wait.deadline: -1 is less than the minimum	.slices["order-export"].prs[0].check_wait = {head: ("1" * 40), deadline: -1}
+check-wait-extra-key	$.slices['order-export'].prs[0].check_wait: Additional properties are not allowed	.slices["order-export"].prs[0].check_wait = {head: ("1" * 40), deadline: null, extra: true}
+local-ci-without-started	$.slices['order-export'].prs[0].local_ci: 'started' is a required property	.slices["order-export"].prs[0].local_ci = {head: ("1" * 40), attempt: 1}
+local-ci-head-short	$.slices['order-export'].prs[0].local_ci.head: 'abc' does not match	.slices["order-export"].prs[0].local_ci = {head: "abc", attempt: 1, started: 0}
+local-ci-zero-attempt	$.slices['order-export'].prs[0].local_ci.attempt: 0 is less than the minimum	.slices["order-export"].prs[0].local_ci = {head: ("1" * 40), attempt: 0, started: 0}
+local-ci-started-negative	$.slices['order-export'].prs[0].local_ci.started: -1 is less than the minimum	.slices["order-export"].prs[0].local_ci = {head: ("1" * 40), attempt: 1, started: -1}
+local-ci-extra-key	$.slices['order-export'].prs[0].local_ci: Additional properties are not allowed	.slices["order-export"].prs[0].local_ci = {head: ("1" * 40), attempt: 1, started: 0, extra: true}

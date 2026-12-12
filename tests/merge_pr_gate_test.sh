@@ -54,13 +54,24 @@ printf '%s\n' "$gate" | sed -n '/^   check_exit=0$/,/^   printf .*check_output.*
 mkdir "$fixture/bin" || exit 1
 cat > "$fixture/bin/gh" <<'GH'
 #!/bin/sh
-[ "$*" = 'pr checks 7 --repo github.com/phuocph/ship-features' ] || exit 99
-printf '%s\n' "$fixture_check_output"
-exit "$fixture_check_exit"
+case "$*" in
+  'pr checks 7 --repo github.com/phuocph/ship-features')
+    printf '%s\n' "$fixture_check_output"
+    exit "$fixture_check_exit" ;;
+  "api --hostname github.com repos/phuocph/ship-features/commits/$fixture_status_sha/status")
+    printf '%s\n' "$fixture_status_output" ;;
+  *) exit 99 ;;
+esac
 GH
-chmod +x "$fixture/bin/gh" || exit 1
+cat > "$fixture/bin/date" <<'DATE'
+#!/bin/sh
+[ "$*" = '+%s' ] || exit 99
+printf '%s\n' "$fixture_now"
+DATE
+chmod +x "$fixture/bin/gh" "$fixture/bin/date" || exit 1
 expect_checks() {
   got=$(PATH="$fixture/bin:$PATH" ci_workflow_configured=$2 fixture_check_exit=$3 fixture_check_output=$4 \
+    check_deadline=${5:-0} fixture_now=${6:-100} \
     sh "$fixture/checks.sh" 2> "$fixture/checks.err") || fail "the checks block failed"
   [ "$got" = "$1" ] || fail "expected check result $1, got $got"
   [ "$(cat "$fixture/checks.err")" = "$4" ] || fail "the checks block lost the command output"
@@ -70,6 +81,38 @@ expect_checks pending true 8 'test pending'
 expect_checks failed true 1 'test failed'
 expect_checks failed true 1 'no checks reported on the feature branch'
 expect_checks passed false 1 'no checks reported on the feature branch'
+expect_checks registering false 1 'no checks reported on the feature branch' 160
+expect_checks registering true 1 'no checks reported on the feature branch' 160
+expect_checks registering false 1 'no checks reported on the feature branch' 160 159
+expect_checks failed false 1 'no checks reported on the feature branch' 160 160
+expect_checks pending false 8 'a newly registered check is pending' 160
+expect_checks passed false 0 'a newly registered check passed' 160
+
+# Follow the gate's actual status read and route for the verified check SHA.
+# shellcheck disable=SC2016
+printf '%s\n' 'check_status=$(' > "$fixture/status.sh"
+# shellcheck disable=SC2016
+sed -n '/^s=$(gh api .*\/commits\/<sha>\/status/,/^printf .*statuses.*$/p' "$deploy" |
+  sed -e 's/<host>/github.com/g' -e 's|<repo>|phuocph/ship-features|g' -e 's/<sha>/$check_sha/g' \
+    -e "s|<run directory>|$fixture|g" >> "$fixture/status.sh"
+printf '%s\n' ') || exit 1' >> "$fixture/status.sh"
+# shellcheck disable=SC2016
+route=$(printf '%s\n' "$gate" | sed -n '/^   case "\$check_status" in$/,/^   esac$/p')
+[ -n "$route" ] || fail 'the merge gate has no local CI status route'
+printf '%s\n' "$route" >> "$fixture/status.sh"
+printf '%s\n' '{"config":{"ci":{"status_context":"local-ci"}}}' > "$fixture/run.json"
+expect_status() {
+  got=$(PATH="$fixture/bin:$PATH" check_sha=$3 fixture_status_sha=$3 standalone_current=$2 \
+    fixture_status_output="{\"statuses\":[$4]}" sh "$fixture/status.sh") || fail 'the local CI status read failed'
+  [ "$got" = "$1" ] || fail "expected status route $1, got $got"
+}
+expect_status local_ci true "$approved" '{"context":"other","state":"success"}'
+expect_status passed true "$approved" '{"context":"local-ci","state":"success"}'
+expect_status failed true "$approved" '{"context":"local-ci","state":"pending"}'
+expect_status failed true "$approved" '{"context":"local-ci","state":"failure"}'
+expect_status failed true "$approved" '{"context":"local-ci","state":"error"}'
+expect_status failed false "$candidate" ''
+expect_status failed false "$approved" ''
 
 # A historical merge can be covered by verified production between it and the tip.
 main_checkout="$fixture/main checkout"

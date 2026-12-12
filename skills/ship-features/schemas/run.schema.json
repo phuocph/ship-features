@@ -520,6 +520,25 @@
                     }
                   }
                 },
+                "check_wait": {
+                  "type": ["object", "null"],
+                  "additionalProperties": false,
+                  "required": ["head", "deadline"],
+                  "properties": {
+                    "head": { "type": "string", "pattern": "^[0-9a-f]{40}$" },
+                    "deadline": { "type": ["integer", "null"], "minimum": 0 }
+                  }
+                },
+                "local_ci": {
+                  "type": ["object", "null"],
+                  "additionalProperties": false,
+                  "required": ["head", "attempt", "started"],
+                  "properties": {
+                    "head": { "type": "string", "pattern": "^[0-9a-f]{40}$" },
+                    "attempt": { "type": "integer", "minimum": 1 },
+                    "started": { "type": "integer", "minimum": 0 }
+                  }
+                },
                 "round": {
                   "type": "integer",
                   "minimum": 0

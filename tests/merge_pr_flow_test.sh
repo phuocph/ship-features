@@ -40,19 +40,36 @@ moved=cccccccccccccccccccccccccccccccccccccccc
 [ "$(sh "$tmp/publish.sh" "$moved" "$old" "$candidate" false)" = head_changed ] || fail "a third head did not stop"
 [ "$(sh "$tmp/publish.sh" "$old" "$old" "$candidate" true)" = head_changed ] || fail "a reset to the old head did not stop"
 
-# A saved exit lets Resume distinguish a failed command from a missing run.
+# The old head is the only source of the rebase check expectation.
 # shellcheck disable=SC2016
-block '^## Local CI$' '^## Stop without merging$' |
-  sed -n '/^ci_command=/,$p' |
-  sed -e 's|<run directory>|$1|g' -e 's|<worktree>|$2|g' -e 's|<CI log>|$1/ci.log|g' -e 's|<CI exit>|$1/ci.exit|g' > "$tmp/ci.sh"
-worktree="$tmp/CI worktree"
-mkdir "$worktree" || fail "cannot make local CI worktree"
-jq -n '{config: {ci: {command: "pwd; exit 7"}}}' > "$tmp/run.json" || fail "cannot write the local CI fixture"
-code=0
-sh "$tmp/ci.sh" "$tmp" "$worktree" || code=$?
-[ "$code" = 7 ] || fail "the local CI command lost its exit status"
-[ "$(cat "$tmp/ci.exit")" = 7 ] || fail "no exit status for Resume"
-[ "$(cat "$tmp/ci.log")" = "$worktree" ] || fail "the local CI command ran outside the worktree"
+block '^### Check expectation$' '^### Published$' |
+  sed -e 's/"<approved_sha>"/"$1"/' -e 's/"<workflow configured>"/"$2"/' > "$tmp/expect-checks.sh"
+check_expectation() {
+  read_pr=$(jq -nc --arg head "$1" --argjson rollup "$2" '{headRefOid: $head, statusCheckRollup: $rollup}') || fail "cannot write check fixture"
+  got=$(printf '%s\n' "$read_pr" | sh "$tmp/expect-checks.sh" "$old" "$3") || fail "check expectation read failed"
+  [ "$got" = "$4" ] || fail "check expectation was $got"
+}
+check_expectation "$old" '[{}]' false expected
+check_expectation "$old" '[]' true expected
+check_expectation "$old" 'null' false none
+check_expectation "$moved" '[{}]' false head_changed
+if printf '{"headRefOid":"%s"}\n' "$old" | sh "$tmp/expect-checks.sh" "$old" false > /dev/null 2>&1; then
+  fail "missing rollup let the rebase skip checks"
+fi
+
+# Only a configured, unfinished setup needs work before the CI launch.
+block '^### CI setup$' '^### Wait for local CI$' |
+  sed -n '/^setup_due=/,/^fi$/p' | sed -e 's|<run directory>|.|g' -e 's|<setup result>|ci-setup.done|g' > "$tmp/setup.sh"
+[ -s "$tmp/setup.sh" ] || fail "cannot read the setup guard"
+jq -n '{config: {sub_session: {setup: null}}}' > "$tmp/run.json" || fail "cannot write the null setup fixture"
+[ "$(cd "$tmp" && sh "./setup.sh")" = ready ] || fail "null setup did not go straight to CI"
+jq -n '{config: {sub_session: {setup: "Prepare the local environment first."}}}' > "$tmp/run.json" || fail "cannot write setup fixture"
+[ "$(cd "$tmp" && sh "./setup.sh")" = setup ] || fail "first CI skipped worktree setup"
+block '^### CI setup$' '^### Wait for local CI$' |
+  sed -n '/^printf .*<setup result>.*mv/p' | sed 's|<setup result>|ci-setup.done|g' > "$tmp/setup-result.sh"
+[ -s "$tmp/setup-result.sh" ] || fail "cannot read the setup result write"
+(cd "$tmp" && sh "./setup-result.sh") || fail "cannot record completed setup"
+[ "$(cd "$tmp" && sh "./setup.sh")" = ready ] || fail "Resume repeated completed setup"
 
 # A resumed comment uses the completed round and distinguishes a fresh run.
 sed -n '/^   heading=/,/|| exit 1/p' "$skill/review.md" |

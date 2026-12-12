@@ -5,9 +5,19 @@ root=$(cd "$(dirname "$0")/.." && pwd)
 fail() { echo "  merge_pr_git_test: $*" >&2; exit 1; }
 . "$root/tests/helpers.sh"
 script="$root/skills/ship-features/scripts/merge-pr.sh"
+launch="$root/skills/ship-features/scripts/deploy.sh"
+wait_script="$root/skills/ship-features/scripts/wait.sh"
 
 tmp=$(cd "$(mktemp -d)" && pwd -P)
-trap 'rm -rf "$tmp"' EXIT
+ci_pid=''
+cleanup() {
+  if [ -n "$ci_pid" ]; then
+    touch "$fixture_ci_release"
+    wait "$ci_pid" 2> /dev/null
+  fi
+  rm -rf "$tmp"
+}
+trap cleanup EXIT
 branch=ship-features-pr-20261212-1921-abcd1234
 source=refs/heads/dependabot/update-foo
 pr_ref=refs/pull/42/head
@@ -25,6 +35,8 @@ fixture() {
   { git init -qb main "$seed" &&
     git -C "$seed" config user.name Test &&
     git -C "$seed" config user.email test@example.com; } || fail 'cannot set up seed repository'
+  printf '%s\n' .ci-env .ci-db/ > "$seed/.gitignore"
+  git -C "$seed" add .gitignore || fail 'cannot ignore the CI setup files'
   printf '%s\n' original > "$seed/source.txt"
   git_commit source.txt base
   base=$(git -C "$seed" rev-parse HEAD) || fail 'cannot read base SHA'
@@ -70,10 +82,75 @@ check_out() {
 
 read_origin() { git -C "$origin" rev-parse --verify "$1"; }
 
+ci_command=$(cat <<'SH'
+set -eu
+if [ "$fixture_ci_needs_setup" = true ]; then
+  [ "$(cat .ci-env)" = configured ]
+  [ -d .ci-db ]
+fi
+head=$(git rev-parse HEAD)
+[ "$head" = "$(git rev-parse '@{upstream}')" ]
+branch=$(git branch --show-current)
+remote=$(git config --get "branch.$branch.remote")
+ref=$(git config --get "branch.$branch.merge")
+published=$(git ls-remote --exit-code "$remote" "$ref")
+[ "$head" = "$(printf '%s\n' "$published" | cut -f1)" ]
+git push --dry-run --no-follow-tags
+printf '%s\n' "$head" >> "$fixture_ci_launches"
+if [ "$fixture_ci_hold" = true ]; then
+  until [ -e "$fixture_ci_release" ]; do sleep 1; done
+fi
+jq -nc --arg sha "$head" '{sha: $sha, statuses: [{context: "local-ci", state: "success"}]}' > "$fixture_ci_status"
+SH
+)
+ci_fixture() {
+  ci_ledger="$tmp/$1-run.json"
+  fixture_ci_status="$tmp/$1-status.json"
+  fixture_ci_launches="$tmp/$1-launches"
+  fixture_ci_release="$tmp/$1-release"
+  fixture_ci_hold=false
+  fixture_ci_needs_setup=$2
+  export fixture_ci_status fixture_ci_launches fixture_ci_release fixture_ci_hold fixture_ci_needs_setup
+  setup=null
+  if [ "$2" = true ]; then
+    setup=$(jq -Rs . <<'SETUP'
+Provision the ignored environment and initialize the worktree database.
+
+```sh
+printf '%s\n' configured > .ci-env
+mkdir -p .ci-db
+```
+SETUP
+)
+  fi
+  jq -nc --arg command "$ci_command" --argjson setup "$setup" '
+    {config: {ci: {command: $command, status_context: "local-ci"}, sub_session: {setup: $setup}}}' > "$ci_ledger" ||
+    fail 'cannot write the local CI ledger'
+}
+
+ci_wait() {
+  ci_code=0
+  SHIP_FEATURES_START_GRACE=120 sh "$wait_script" "$1" "$start" "$2" 0 > "$tmp/ci.out" || ci_code=$?
+  expect "$ci_code" "$3" "$tmp/ci.out" "$4" 'wait for configured CI'
+}
+
+ci_status() {
+  context=$(jq -er .config.ci.status_context "$ci_ledger") || fail 'cannot read the configured CI context'
+  jq -e --arg sha "$1" --arg context "$context" '.sha == $sha and any(.statuses[]; .context == $context and .state == "success")' \
+    "$fixture_ci_status" > /dev/null || fail 'local CI status did not sign off the published head'
+}
+
 fixture current current
 check_out
 run 0 checked_out 'resume reuses the checkout' checkout "$checkout" "$worktree" "$branch" origin 42 "$approved"
 [ "$(read_origin "$source")" = "$approved" ] || fail 'checkout published an up-to-date PR'
+ci_fixture current false
+[ ! -e "$fixture_ci_status" ] || fail 'fixture already has a commit status'
+run 0 tracked 'track an up-to-date head with no status' track "$worktree" "$origin" "$source" "$approved"
+sh "$launch" --ci "$approved" "$ci_ledger" "$tmp/current-ci" "$worktree" 15 > "$tmp/current-ci.out" ||
+  fail 'CI could not sign off the already-current published head'
+ci_status "$approved"
+[ "$(read_origin "$source")" = "$approved" ] || fail 'CI changed the up-to-date branch'
 run 0 removed 'remove only the run-owned branch and worktree' remove "$checkout" "$worktree" "$branch"
 run 0 removed 'release continuation can retry cleanup' remove "$checkout" "$worktree" "$branch"
 check_out
@@ -104,31 +181,42 @@ if git -C "$origin" show-ref --verify --quiet refs/tags/local-only; then fail 'p
 
 # An interrupted invocation can resume from the observed candidate and track it without pushing again.
 run 0 tracked 'track the published candidate' track "$worktree" "$origin" "$source" "$candidate"
-ci_command=$(cat <<'SH'
-set -eu
-head=$(git rev-parse HEAD)
-[ "$head" = "$(git rev-parse '@{upstream}')" ]
-branch=$(git branch --show-current)
-remote=$(git config --get "branch.$branch.remote")
-ref=$(git config --get "branch.$branch.merge")
-published=$(git ls-remote --exit-code "$remote" "$ref")
-[ "$head" = "$(printf '%s\n' "$published" | cut -f1)" ]
-git push --dry-run --no-follow-tags
-jq -nc --arg sha "$head" '{sha: $sha, statuses: [{context: "local-ci", state: "success"}]}' > "$fixture_ci_status"
-SH
-)
-ci_ledger="$tmp/local-ci-run.json"
-fixture_ci_status="$tmp/local-ci-status.json"
-export fixture_ci_status
-jq -nc --arg command "$ci_command" '{config: {ci: {command: $command, status_context: "local-ci"}}}' > "$ci_ledger" ||
-  fail 'cannot write the local CI ledger'
-command=$(jq -er .config.ci.command "$ci_ledger") || fail 'cannot read the configured CI command'
-(
-  cd "$worktree" && sh -c "$command"
-) > "$tmp/local-ci.log" 2>&1 || fail "local CI cannot verify the published candidate: $(cat "$tmp/local-ci.log")"
-context=$(jq -er .config.ci.status_context "$ci_ledger") || fail 'cannot read the configured CI context'
-jq -e --arg sha "$candidate" --arg context "$context" '.sha == $sha and any(.statuses[]; .context == $context and .state == "success")' \
-  "$fixture_ci_status" > /dev/null || fail 'local CI status did not sign off the published candidate'
+ci_fixture rebased true
+if sh "$launch" --ci "$candidate" "$ci_ledger" "$tmp/without-setup" "$worktree" 15 > "$tmp/without-setup.out"; then
+  fail 'CI passed without provisioning its worktree'
+fi
+[ "$(cat "$tmp/without-setup.exit")" = 1 ] || fail 'the failed CI launch lost its result'
+[ ! -e "$fixture_ci_status" ] || fail 'a failed command posted a success status'
+
+# Apply the commands in the trusted setup instructions without treating the prose as shell.
+setup=$(jq -er .config.sub_session.setup "$ci_ledger") || fail 'cannot read the setup instructions'
+fence=$(printf '\140\140\140')
+printf '%s\n' "$setup" | sed -n "/^${fence}sh$/,/^${fence}$/p" | sed '1d;$d' > "$tmp/setup.sh"
+(cd "$worktree" && sh -e "$tmp/setup.sh") || fail 'cannot provision the worktree for CI'
+[ -z "$(git -C "$worktree" status --porcelain)" ] || fail 'setup did not leave ignored worktree files'
+if sh "$launch" --ci "$approved" "$ci_ledger" "$tmp/wrong-head" "$worktree" 15 > "$tmp/wrong-head.out"; then
+  fail 'CI used a different head from the recorded launch'
+fi
+[ ! -e "$fixture_ci_launches" ] || fail 'CI ran on the wrong head'
+
+# Resume sees an intent that was never launched and allocates another prefix.
+start=$(($(date +%s) - 121))
+ci_wait "$tmp/ci-not-started" 1 2 not_started
+fixture_ci_hold=true
+ci_prefix="$tmp/ci-live"
+start=$(date +%s)
+nohup sh "$launch" --ci "$candidate" "$ci_ledger" "$ci_prefix" "$worktree" 20 > "$ci_prefix.out" 2>&1 &
+ci_pid=$!
+wait_for "$fixture_ci_launches"
+ci_wait "$ci_prefix" 1 1 timeout
+[ ! -e "$ci_prefix.exit" ] || fail 'the CI result appeared while the command was still held'
+touch "$fixture_ci_release" || fail 'cannot release the CI command'
+ci_wait "$ci_prefix" 15 0 'done'
+wait "$ci_pid" || fail 'the resumed CI command failed'
+ci_pid=''
+[ "$(cat "$fixture_ci_launches")" = "$candidate" ] || fail 'Resume started CI again instead of waiting'
+[ "$(jq -c '[.exit,.time_limit]' "$ci_prefix.result.json")" = '[0,false]' ] || fail 'CI lost its result after Resume'
+ci_status "$candidate"
 run 0 unchanged 'confirm the published range after CI' compare "$worktree" "$base" "$tip" "$approved" "$candidate"
 git -C "$origin" update-ref "$source" "$tip" "$candidate" || fail 'cannot move the published source'
 run 1 head_changed 'tracking rejects a newer remote head' track "$worktree" "$origin" "$source" "$candidate"
