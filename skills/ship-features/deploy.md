@@ -613,12 +613,25 @@ jq -r --arg m "<merge_sha>" --argjson locked "<locked>" '.no_deploy as $off | [.
 
 Once the lock is held, read [Production of a merge](#production-of-a-merge). On a failed read, stop as [Production by command](#production-by-command) says. If the valid production SHA equals or contains the merge SHA, the deploy wait passes without a command. If a record already exists for that command, keep it. Write `result: passed`, `exit: null`, the observed SHA to `version`, and the time to `ended`. Then go to point 6 for a worktree that already exists and go to point 7.
 
-For a standalone pull request whose merge is not in production and whose `merge_sha` differs from the fetched base tip, go to the failed deploy wait of **Hammer off**. Record `After the merge: Repair stale deploy for pull request <number> at <merge_sha>` in `next` and name the tip and the merge SHA in the report. For a command already recorded but never started, set its `result` to `failed` and its `ended` to the time of this check.
+**Stale standalone deploy.** For a standalone pull request, if the merge is absent from production and `merge_sha` differs from the fetched base tip, go to the failed deploy wait of **Hammer off**. Record `After the merge: Repair stale deploy for pull request <number> at <merge_sha>` in `next` and name the tip and the merge SHA in the report. For a command already recorded but never started, set its `result` to `failed` and its `ended` to the time of this check.
+
+**Final base check.** Fetch the base branch again and compare the newly fetched tip:
+
+```bash
+git -C "<main checkout>" fetch --no-tags "<base.remote>" "refs/heads/<base.branch>" || exit 1
+tip=$(git -C "<main checkout>" rev-parse --verify 'FETCH_HEAD^{commit}') || exit 1
+printf '%s\n' "$tip"
+[ "$tip" = "<merge_sha>" ] || exit 2
+```
+
+On exit 2, use **Stale standalone deploy** with that tip. On a failed fetch or commit read, stop by **GitHub reads**.
 
 **Older merge of the same run.** When this run holds the lock for another pull request, use [Give post-merge work the lock](SKILL.md#give-post-merge-work-the-lock). With a confirmed newer owner whose merge SHA contains this merge, write `After the merge: wait for owned pull request <owner number> to cover pull request <number>`. In the ordered list of [Resume](SKILL.md#resume), keep each earlier read-only wait in place and skip this local deploy until the owner finishes. Resume reads that marker even after the owner releases the lock. Read production and check if it contains the older merge by **Take before a command**. If it does, finish the waits. Otherwise keep its `next`, write a `pause` with `deploy_failed`, and say that the user needs to repair production. An older deploy would replace the newer release.
 
 1. **Record.** Add 1 to `deploy` of the ledger. `<k>` is the new value. `<deploy worktree>` is the absolute path `<main checkout>/<worktree_dir>/<run id>.deploy-<k>`, by the pattern of a [probe](SKILL.md#probes). `<out prefix>` is `<run directory>/deploy-<k>`. Add a record to `deploys` with `k`, `slice`, `pr`, `merge_sha`, `<out prefix>.log` in `log`, and null in `started`, `ended`, `exit`, `version` and `result`. Write `After the merge: deploy <k> of <merge_sha>` in `next`, and write the ledger.
-2. **Worktree.** On Resume of a standalone command that has not started, repeat **Take before a command** before continuing here. Run `git fetch <base.remote> <base.branch>`. Then create a detached worktree at the merge SHA. No Git hook of the repository runs. When the path exists from an earlier try of this deploy, use it. On failure, write `failed` to `result` and the time to `ended` with the same `next` rule as point 5. Go to point 7 with the output as the cause:
+2. **Worktree.** On Resume of a standalone command that has not started, repeat **Take before a command** before continuing here. For a standalone pull request, run **Final base check**. For a slice, run `git fetch <base.remote> <base.branch>`.
+
+   Then create a detached worktree at the merge SHA. No Git hook of the repository runs. When the path exists from an earlier try of this deploy, use it. On failure, write `failed` to `result` and the time to `ended` with the same `next` rule as point 5. Go to point 7 with the output as the cause:
 
    ```bash
    git -C "<main checkout>" -c core.hooksPath=/dev/null worktree add --detach "<deploy worktree>" <merge_sha>

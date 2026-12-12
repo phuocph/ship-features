@@ -139,3 +139,31 @@ expect_production failed verified "$before" true
 expect_production unverified unverified "$released" true
 expect_production failed verified "$released" false
 expect_production passed verified "$merge_sha" false
+
+# A fresh base fetch must see a merge that lands during the production read.
+final_check=$(sed -n '/^\*\*Final base check\.\*\*/,/^\*\*Older merge/p' "$deploy" |
+  sed -n '/^git .*fetch --no-tags/,/^\[ .*exit 2/p')
+[ -n "$final_check" ] || fail "standalone deploy has no final base check"
+sed -n '/^2\. \*\*Worktree\.\*\*/,/^3\. \*\*Start\.\*\*/p' "$deploy" |
+  grep -Fq 'For a standalone pull request, run **Final base check**' || fail "worktree step skips the final base check"
+remote="$fixture/deploy origin.git"
+if ! { git clone -q --bare "$main_checkout" "$remote" &&
+  git -C "$remote" update-ref refs/heads/deploy-base "$merge_sha" &&
+  git -C "$main_checkout" remote add origin "$remote"; }; then
+  fail "cannot create the deploy base fixture"
+fi
+printf '%s\n' "$final_check" |
+  sed -e "s|<main checkout>|$main_checkout|g" -e "s|<merge_sha>|$merge_sha|g" \
+    -e 's|<base.remote>|origin|g' -e 's|<base.branch>|deploy-base|g' > "$fixture/final-check.sh"
+expect_final_check() {
+  code=0
+  fetched=$(sh "$fixture/final-check.sh" 2> "$fixture/final-check.err") || code=$?
+  if [ "$code" -ne "$1" ] || [ "$fetched" != "$2" ]; then
+    fail "final base check returned $code and $fetched, expected $1 and $2"
+  fi
+}
+expect_final_check 0 "$merge_sha"
+git -C "$remote" update-ref refs/heads/deploy-base "$tip" "$merge_sha" || fail "cannot advance the deploy base"
+expect_final_check 2 "$tip"
+git -C "$main_checkout" remote set-url origin "$fixture/missing.git" || fail "cannot change the fixture URL"
+expect_final_check 1 ''

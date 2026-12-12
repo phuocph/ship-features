@@ -43,6 +43,11 @@ mkdir -p "$(dirname "$prefix")" 2> /dev/null || sf_lost "$(dirname "$prefix")"
       printf 'Expected CI head and upstream %s, got %s and %s.\n' "$expected" "$head" "$upstream" >&2
       exit 1
     fi
+    tracked=$(git status --porcelain --untracked-files=no --ignore-submodules=untracked) || exit 1
+    if [ -n "$tracked" ]; then
+      printf '%s\n' 'CI worktree has tracked changes.' >&2
+      exit 1
+    fi
   fi
   exec sh -c "$cmd"
 ) < /dev/null > "$prefix.log" 2>&1 &

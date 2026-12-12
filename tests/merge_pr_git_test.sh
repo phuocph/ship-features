@@ -199,6 +199,22 @@ if sh "$launch" --ci "$approved" "$ci_ledger" "$tmp/wrong-head" "$worktree" 15 >
 fi
 [ ! -e "$fixture_ci_launches" ] || fail 'CI ran on the wrong head'
 
+reject_tracked_changes() {
+  dirty_prefix="$tmp/$1-ci"
+  if sh "$launch" --ci "$candidate" "$ci_ledger" "$dirty_prefix" "$worktree" 15 > "$dirty_prefix.out"; then
+    fail "CI passed with $1 tracked changes"
+  fi
+  [ "$(cat "$dirty_prefix.exit")" = 1 ] || fail "CI lost the $1 rejection"
+  grep -Fq 'CI worktree has tracked changes.' "$dirty_prefix.log" || fail "CI did not report the $1 changes"
+  [ ! -e "$fixture_ci_launches" ] || fail "CI ran with $1 changes"
+  [ ! -e "$fixture_ci_status" ] || fail "CI signed off $1 changes"
+}
+printf '%s\n' 'changed during setup' > "$worktree/source.txt"
+reject_tracked_changes unstaged
+git -C "$worktree" add -- "source.txt" || fail 'cannot stage the modified file'
+reject_tracked_changes staged
+git -C "$worktree" restore --staged --worktree -- "source.txt" || fail 'cannot restore the fixture file'
+
 # Resume sees an intent that was never launched and allocates another prefix.
 start=$(($(date +%s) - 121))
 ci_wait "$tmp/ci-not-started" 1 2 not_started

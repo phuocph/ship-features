@@ -31,13 +31,13 @@ Each run reads the ledgers of other runs to find slice or branch conflicts. The 
 
 ### Pull request membership
 
-For [one pull request](merge-pr.md), check every pull request in each open ledger. Use the `url` from GitHub. Read the [merge lock](deploy.md#merge-lock) first. Pass `owner.ledger` when held and an empty string when free.
+For [one pull request](merge-pr.md), check every pull request in each open ledger. Use the `url` from GitHub. Read the [merge lock](deploy.md#merge-lock) first. Set `owner` to its compact `owner` JSON when held, or to `null` when free. An ended holder counts only for its recorded `slice` and `pr`.
 
 ```sh
-sh "<skill>/scripts/pr-membership.sh" "<main checkout>/<state_dir>/runs" "<pull request URL>" "<holder ledger or empty string>"
+sh "<skill>/scripts/pr-membership.sh" "<main checkout>/<state_dir>/runs" "<pull request URL>" "$owner"
 ```
 
-The script matches the host, repository and pull request number. It returns the run ids as one JSON list. An empty list means no open run contains the pull request. A non-zero exit stops the call. Report the error.
+The script matches the host, repository and pull request number. It returns the matching run ids as one JSON list. An empty list lets the call continue. A non-zero exit stops the call. Report the error.
 
 ## Fields
 
