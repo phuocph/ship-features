@@ -62,23 +62,46 @@ field .oid ''
 check 0 free status "$right" 20
 field .oid ''
 
-sh "$lock" acquire "$left" "$left_ledger" left-slice 11 '' > "$tmp/left" & left_pid=$!
-sh "$lock" acquire "$right" "$right_ledger" right-slice 22 '' > "$tmp/right" & right_pid=$!
-wait "$left_pid"; left_exit=$?
-wait "$right_pid"; right_exit=$?
-if [ "$(jq -r .result "$tmp/left")" = acquired ]; then
-  expect "$left_exit" 0 "$tmp/left" acquired "left contender"
-  expect "$right_exit" 0 "$tmp/right" changed "right contender"
-  winner=$left winner_out="$tmp/left" winner_ledger=$left_ledger
-  winner_run=$left_run winner_session=$left_session winner_slice=left-slice winner_pr=11
-  loser=$right loser_ledger=$right_ledger loser_slice=right-slice loser_pr=22
-else
-  expect "$right_exit" 0 "$tmp/right" acquired "right contender"
-  expect "$left_exit" 0 "$tmp/left" changed "left contender"
-  winner=$right winner_out="$tmp/right" winner_ledger=$right_ledger
-  winner_run=$right_run winner_session=$right_session winner_slice=right-slice winner_pr=22
-  loser=$left loser_ledger=$left_ledger loser_slice=left-slice loser_pr=11
+race="$tmp/race"
+real_git=$(command -v git) || fail "find Git for the race test"
+mkdir -p "$race/bin" || fail "create the race barrier"
+cat > "$race/bin/git" <<'EOF' || fail "write the Git test shim"
+#!/bin/sh
+set -u
+if [ "${3:-}" = update-ref ]; then
+  marker="$LOCK_TEST_RACE/$LOCK_TEST_SIDE"
+  printf '%s\n' ready > "$marker.ready" || exit 1
+  remaining=20
+  while [ ! -f "$marker.go" ]; do
+    [ -d "$LOCK_TEST_RACE" ] && [ "$remaining" -gt 0 ] || exit 1
+    sleep 1
+    remaining=$((remaining - 1))
+  done
 fi
+exec "$LOCK_TEST_GIT" "$@"
+EOF
+chmod +x "$race/bin/git" || fail "make the Git test shim executable"
+
+race_acquire() {
+  side=$1
+  shift
+  LOCK_TEST_SIDE=$side LOCK_TEST_RACE=$race LOCK_TEST_GIT=$real_git PATH="$race/bin:$PATH" sh "$lock" acquire "$@"
+}
+
+race_acquire left "$left" "$left_ledger" left-slice 11 '' > "$tmp/left" & left_pid=$!
+race_acquire right "$right" "$right_ledger" right-slice 22 '' > "$tmp/right" & right_pid=$!
+wait_for "$race/left.ready"
+wait_for "$race/right.ready"
+# Both contenders read the free ref. Let the first write finish before the second writes.
+touch "$race/left.go" || fail "release the first contender"
+wait "$left_pid"; left_exit=$?
+touch "$race/right.go" || fail "release the second contender"
+wait "$right_pid"; right_exit=$?
+expect "$left_exit" 0 "$tmp/left" acquired "first contender"
+expect "$right_exit" 0 "$tmp/right" changed "second contender after the first wrote the ref"
+winner=$left winner_out="$tmp/left" winner_ledger=$left_ledger
+winner_run=$left_run winner_session=$left_session winner_slice=left-slice winner_pr=11
+loser=$right loser_ledger=$right_ledger loser_slice=right-slice loser_pr=22
 
 held_oid=$(jq -er .oid "$winner_out") || fail "read acquired object id"
 check 0 held status "$loser" 20

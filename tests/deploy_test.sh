@@ -82,7 +82,7 @@ pr_ci=$(printf '%s' "$release_ci" | jq -c '.event = "pull_request"')
 workflow_production unverified "$pr_ci" "$workflow_deploy" "a PR check is not a source CI push"
 dispatch=$(printf '%s' "$workflow_deploy" | jq -c --arg sha "$release_sha" '.event = "workflow_dispatch" | .headBranch = "release" | .headSha = $sha')
 workflow_production "$release_sha" "" "$dispatch" "a manual deploy dispatched on the base"
-unknown=$(printf '%s' "$workflow_deploy" | jq -c '.createdAt = "2026-12-01T10:15:00Z" | .updatedAt = "2026-12-01T10:16:00Z"')
+unknown=$(printf '%s' "$workflow_deploy" | jq -c '.databaseId = 46 | .createdAt = "2026-12-01T10:15:00Z" | .updatedAt = "2026-12-01T10:16:00Z"')
 workflow_production unverified "$release_ci" "$workflow_deploy,$unknown" "a newer unknown deploy supersedes an older known success"
 workflow_latest() {
   got=$(printf '[%s]' "$3" | jq -r --arg base release --argjson ci "[$2]" --argjson limit 5 "($source_filter) | ($filter) |
@@ -93,6 +93,28 @@ workflow_latest() {
 workflow_latest "$release_sha" "$release_ci" "$workflow_deploy" "the held merge's newest deploy gets its SHA from release CI"
 workflow_latest unverified "$release_ci" "$workflow_deploy,$unknown" "a newer unverified deploy prevents release on older evidence"
 tip_sha=cccccccccccccccccccccccccccccccccccccccc
+fast_deploy=$(printf '%s' "$workflow_deploy" | jq -c '.startedAt = "2026-12-01T10:00:06Z" | .updatedAt = "2026-12-01T10:00:25Z"')
+next_ci=$(printf '%s' "$release_ci" | jq -c --arg sha "$tip_sha" '.databaseId = 43 | .headSha = $sha | .updatedAt = "2026-12-01T10:01:00Z"')
+next_deploy=$(printf '%s' "$workflow_deploy" | jq -c '.databaseId = 44 | .createdAt = "2026-12-01T10:01:08Z" | .startedAt = "2026-12-01T10:01:09Z" | .updatedAt = "2026-12-01T10:02:00Z"')
+workflow_latest "$tip_sha" "$release_ci,$next_ci" "$next_deploy,$fast_deploy" "sequential deploys inside one start window use separate CI pushes"
+feature_pr=$(printf '%s' "$feature_ci" | jq -c '.event = "pull_request"')
+workflow_latest "$release_sha" "$release_ci,$feature_pr" "$workflow_deploy" "a nearby feature PR check does not compete with a CI push"
+workflow_latest unverified "$release_ci,$feature_ci" "$workflow_deploy" "a real competing push leaves the deploy unverified"
+later_ci=$(printf '%s' "$next_ci" | jq -c '.databaseId = 45 | .headSha = ("d" * 40) | .updatedAt = "2026-12-01T10:07:00Z"')
+later_child=$(printf '%s' "$next_deploy" | jq -c '.createdAt = "2026-12-01T10:07:08Z" | .startedAt = "2026-12-01T10:07:09Z" | .updatedAt = "2026-12-01T10:07:25Z"')
+workflow_latest unverified "$release_ci,$next_ci,$later_ci" "$fast_deploy,$later_child" "an unmatched older CI can explain a late child alongside a fresh CI"
+another_child=$(printf '%s' "$next_deploy" | jq -c '.createdAt = "2026-12-01T10:00:08Z" | .updatedAt = "2026-12-01T10:07:00Z"')
+workflow_latest unverified "$release_ci" "$unclear_trigger,$another_child" "a CI push that could belong to an unresolved child cannot prove a later deploy"
+tied_child=$(printf '%s' "$another_child" | jq -c '.createdAt = "2026-12-01T10:00:05Z"')
+workflow_latest unverified "$release_ci" "$workflow_deploy,$tied_child" "children with equal creation times cannot claim a source by ordering"
+old_ci=$(printf '%s' "$next_ci" | jq -c '.updatedAt = "2026-12-01T09:50:00Z"')
+workflow_latest unverified "$old_ci,$release_ci" "$workflow_deploy" "a delayed older CI competes when the history is complete"
+older_dispatches=$(jq -nr --argjson dispatch "$dispatch" '[range(1000;1099) | . as $id | $dispatch + {databaseId: $id, conclusion: "skipped"}] | map(tostring) | join(",")')
+workflow_latest "$release_sha" "$old_ci,$release_ci" "$older_dispatches,$workflow_deploy" "capped history excludes CI before the observed deploy window"
+failed_source=$(printf '%s' "$next_ci" | jq -c '.conclusion = "failure"')
+workflow_latest "$release_sha" "$release_ci,$failed_source" "$fast_deploy,$next_deploy" "a successful notification child of failed CI leaves prior production intact"
+failed_ci_result=$(printf '[%s]' "$next_deploy" | jq -r --argjson ci "[$failed_source]" --argjson limit 5 "($source_filter) | first | .source | [.ci_id, .ci_conclusion] | @tsv") || fail "read failed CI attribution"
+[ "$failed_ci_result" = "$(printf '43\tfailure')" ] || fail "a failed CI child must retain its CI id and failure conclusion"
 tip_ci=$(printf '%s' "$release_ci" | jq -c --arg sha "$tip_sha" '.databaseId = 43 | .headSha = $sha | .updatedAt = "2026-12-01T10:20:00Z"')
 tip_deploy=$(printf '%s' "$workflow_deploy" | jq -c '.databaseId = 44 | .createdAt = "2026-12-01T10:20:08Z" | .updatedAt = "2026-12-01T10:21:00Z"')
 workflow_latest "$tip_sha" "$release_ci,$tip_ci" "$workflow_deploy,$tip_deploy" "Repair reads the newer deployed base tip through its source CI"
@@ -115,3 +137,13 @@ rerun_allowed false '{"attempt":1,"status":"completed","conclusion":"success"}' 
 rerun_allowed false '{"attempt":1,"status":"in_progress","conclusion":""}' true true true "CI is still running after the lock take"
 rerun_allowed false '{"attempt":2,"status":"completed","conclusion":"failure"}' true true true "another attempt already used the rerun"
 rerun_allowed false '{"attempt":1,"status":"completed"}' true true true "CI read has no conclusion"
+
+base=main
+failed_ci_child=$(printf '%s' "$(deploy main fff completed success 2026-12-01T12:00:00Z)" | jq -c '.source.ci_conclusion = "failure"')
+expect failure "$failed,$failed_ci_child" "a successful child of failed CI after a failed deploy"
+production bbb "$newer,$failed_ci_child" "a successful child of failed CI after a successful deploy"
+production none "$failed_ci_child" "only a successful child of failed CI"
+cancelled_ci_child=$(printf '%s' "$failed_ci_child" | jq -c '.source.ci_conclusion = "cancelled" | .conclusion = "cancelled"')
+expect success "$newer,$cancelled_ci_child" "a cancelled child of cancelled CI after a successful deploy"
+unknown_ci_child=$(printf '%s' "$failed_ci_child" | jq -c '.source = null')
+production unverified "$newer,$unknown_ci_child" "a newer deploy with unknown source after a successful deploy"
