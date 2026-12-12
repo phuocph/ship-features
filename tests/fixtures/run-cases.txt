@@ -45,3 +45,12 @@ without-no-merge	$: 'no_merge' is a required property	del(.no_merge)
 no-merge-string	$.no_merge: 'yes' is not of type 'boolean'	.no_merge = "yes"
 without-no-deploy	$: 'no_deploy' is a required property	del(.no_deploy)
 no-deploy-string	$.no_deploy: 'yes' is not of type 'boolean'	.no_deploy = "yes"
+merge-lock-wait-scalar	$.merge_lock_wait: 42 is not of type	.merge_lock_wait = 42
+merge-lock-wait-extra	$.merge_lock_wait: Additional properties are not allowed	.merge_lock_wait.session_id = "extra"
+merge-lock-wait-without-oid	$.merge_lock_wait: 'oid' is a required property	del(.merge_lock_wait.oid)
+merge-lock-wait-oid-short	$.merge_lock_wait.oid: 'abc' does not match	.merge_lock_wait.oid = "abc"
+merge-lock-wait-run-id	$.merge_lock_wait.run_id: 'run' does not match	.merge_lock_wait.run_id = "run"
+merge-lock-wait-slice	$.merge_lock_wait.slice: 'A/B' does not match	.merge_lock_wait.slice = "A/B"
+merge-lock-wait-pr	$.merge_lock_wait.pr: 0 is less than the minimum of 1	.merge_lock_wait.pr = 0
+merge-lock-wait-acquired-at	$.merge_lock_wait.acquired_at: 'today' does not match	.merge_lock_wait.acquired_at = "today"
+merge-lock-wait-stale-notice	$.merge_lock_wait.stale_notice: 'yes' is not of type 'boolean'	.merge_lock_wait.stale_notice = "yes"

@@ -39,6 +39,12 @@ read_set "" "$(slice a '"Give the status queued after the merge of b."' "$(entry
 read_set "" "$(slice a null "$(entry 12 false true)")" "a closed pull request"
 read_set "13" "$(slice a "$review" "$(entry 12 true false),$(entry 13 false false)")" "a plan with a finished first merge and an open second pull request"
 read_set "13" "$(slice a "$waits" "$(entry 12 true false),$(entry 13 true false)")" "a plan with a finished first merge and a second merge that is not finished"
+read_set "13" "$(slice a '"After the merge: wait for merge lock for pull request 13"' "$(entry 13 true false)")" "a merged pull request waiting for a local deploy lock"
+read_set "13" "$(slice a '"After the merge: Repair 13 at abc"' "$(entry 13 true false)")" "a failed deploy whose lock is held for Repair"
+read_set "13" "$(slice a '"Continue After the merge for pull request 13."' "$(entry 13 true false)")" "an older ledger names its post-merge step in prose"
+read_set "13" "$(slice a '"deploy 2 of abc"' "$(entry 13 true false)")" "a confirmed merge and a recorded deploy from an earlier plugin"
+read_set "13" "$(slice a '"rerun 123 from attempt 1"' "$(entry 13 true false)")" "a confirmed merge and a recorded CI rerun from an earlier plugin"
+read_set "" "$(slice a '"Release merge lock abc then finish the pull request."' "$(entry 13 true false)")" "release already recorded after a confirmed deploy"
 read_set "" "$(slice a null "")" "a slice without a pull request"
 order "12 14" "$newer,$older" "the reads of a newer merge by the user and an older merge that is not finished"
 last=$(sed -n '/^10\. \*\*Merge\.\*\*/p' "$skill")

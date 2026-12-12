@@ -17,6 +17,14 @@
   "hammer": false,
   "no_merge": false,
   "no_deploy": false,
+  "merge_lock_wait": {
+    "oid": "a39f8415da8d6d43ae8218a42d16a0219184b3c9",
+    "run_id": "20261206-0940-b4a1d3e5",
+    "slice": "invoice-search",
+    "pr": 15,
+    "acquired_at": "2026-12-06T10:24:00Z",
+    "stale_notice": true
+  },
   "config": {
     "base": {
       "remote": "origin",

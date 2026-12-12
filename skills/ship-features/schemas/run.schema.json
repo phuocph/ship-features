@@ -67,7 +67,8 @@
                 "agent_quota",
                 "deploy_failed",
                 "github_unreadable",
-                "production_unreadable"
+                "production_unreadable",
+                "merge_lock_error"
               ]
             },
             "slice": {
@@ -141,6 +142,36 @@
     },
     "no_deploy": {
       "type": "boolean"
+    },
+    "merge_lock_wait": {
+      "type": ["object", "null"],
+      "additionalProperties": false,
+      "properties": {
+        "oid": {
+          "type": "string",
+          "pattern": "^([0-9a-f]{40}|[0-9a-f]{64})$"
+        },
+        "run_id": {
+          "type": "string",
+          "pattern": "^[0-9]{8}-[0-9]{4}-[0-9a-f]{8}$"
+        },
+        "slice": {
+          "type": "string",
+          "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$"
+        },
+        "pr": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "acquired_at": {
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"
+        },
+        "stale_notice": {
+          "type": "boolean"
+        }
+      },
+      "required": ["oid", "run_id", "slice", "pr", "acquired_at", "stale_notice"]
     },
     "config": {
       "allOf": [
