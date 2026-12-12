@@ -324,11 +324,11 @@ jq -r --arg state "<holder state>" --argjson rebase_pending "<rebase pending>" -
 ## Limits
 
 - **Two runs merge in the same seconds.** This can happen across clones, with a manual merge, or with a command from a dead chat. The second merge can land on a base that its CI did not test. The same limit holds between a push to the base or the end of its CI and the start of a deploy that GitHub creates for it. GitHub settings can also change between the last read and the merge, for example when someone enables a merge queue.
-- **Run history.** The gate reads only the newest 100 push runs of `ci.workflow` on the base and the newest 100 runs of `deploy.workflow` on all branches. A run outside these pages, for example a rerun of a run older than those 100 runs, is outside the gate, so the gate can merge while it runs or after it failed.
+- **Run history.** The gate reads at most 100 runs in each query, as [Deploy state](deploy.md#deploy-state) says. A run outside these pages, for example a rerun of an older run, is outside the gate.
 - **Two preflights in the same minute** can both accept one slice. `git worktree add -b` then fails for the second run, which parks the slice with `needs_user` and names the branch.
 - **A command of a dead chat.** A command that a dead chat started, such as `gh pr merge`, `gh run rerun` or `git push`, can still reach GitHub after a Resume. GitHub cannot recall it. The Resume reads the outcome from GitHub and names it in the report.
 - **Takeover.** The skill cannot stop the old chat of a run. The user stops it before the yes of Resume, point 1. An old chat that still runs after the yes can act on the run. The 30 minute rule only finds a chat that wrote the ledger recently.
-- **The deploy of a merge.** When two push runs of `ci.workflow` on the base end within 2 minutes, the match of a deploy run to a merge is unsure. [deploy.md](deploy.md) says how the report names it.
+- **The deploy of a merge.** A `workflow_run` deploy needs one known CI source. [Workflow deploy source](deploy.md#workflow-deploy-source) gives the matching rule and its limits.
 - **Two runs deploy at the same time.** Different clones, a manual merge that starts a deploy, or a deploy command from a dead chat can overlap. When the deploy tool has a lock, it can make the second deploy fail.
 - **A process with a reused pid.** `wait.sh` and `stop` know a process by its pid and its start second. A new process with the pid and the start second of a dead process looks alive.
 

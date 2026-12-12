@@ -42,6 +42,9 @@ has "$waits" 'For a failed deploy by command on Resume, use the route filter bef
 deploy_off=$(sed -n '/^\*\*Deploy off\.\*\*/p' "$deploy")
 has "$deploy_off" 'the filter prints .0. for a merge without a record' "Deploy off does not skip the new deploy and its production read"
 repair=$(sed -n '/^## Deploy repair$/,/^## Deploy by command$/p' "$deploy")
+before_production=$(printf '%s\n' "$repair" | sed '/\[Production of a merge\]/,$d')
+has "$before_production" 'When .next. records terminal CI repair and .no_deploy. is true, continue the recorded CI checks and any recorded rerun without fetching the base or reading production' "terminal CI Repair with --no-deploy reads production before resuming recorded CI"
+has "$before_production" 'Keep any recorded attempt in .next.' "terminal CI Repair with --no-deploy loses the recorded CI attempt"
 has "$repair" 'A Resume with .--no-merge. or .--no-deploy. still checks a failed deploy whose lock it holds' "a Resume with --no-deploy does not check a failed deploy whose lock it holds"
 has "$repair" 'Repair itself starts no deploy' "repair can start a new deploy"
 has "$(sed -n '/^   - As its first line/p' "$skill")" 'With .no_deploy. true, the line says in place of that name that the run deploys nothing, and names .--no-deploy. as the cause' "the first line of the preflight message does not name --no-deploy"
