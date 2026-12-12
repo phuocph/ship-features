@@ -150,12 +150,26 @@ jq --argjson ci "<CI list JSON>" --argjson limit "<deploy start limit minutes>" 
 
 For the newest possible production run with a known source and a green workflow, fill `production_sha` with the SHA that reached production. Read the workflow file at the deploy run's `headSha` as in [Workflow deploy source](#workflow-deploy-source).
 
-- **Job.** Trace the action that ships to production and the code or artifact it ships. For example, a deploy of the checked-out code can use a checkout pinned to the triggering CI's `head_sha`. For a direct push, the default checkout can use the push SHA. Use the SHA that the deploy actually uses. Set `job` and `step` to the names shown in the job results, and `sha` to that SHA. Set `step` to an empty string only when success of the whole job proves it shipped that SHA. A step that can report success after ignoring a deploy error gives no proof. Use the jobs from the deploy run's exact `attempt`. [GitHub jobs API](https://docs.github.com/en/rest/actions/workflow-jobs#list-jobs-for-a-workflow-run-attempt)
-- **Deployment record.** Identify the production environment from the workflow or the deployment's `production_environment` flag. Read the environment across SHAs to find its current record. Set `deployment` to the record's `sha` and latest `state`. Set its `reported_by_deploy` to true when the actual release action reported that status. An environment status that reports the enclosing job's result needs the job proof above. [Deployments API](https://docs.github.com/en/rest/deployments/deployments#list-deployments), [Deployment statuses API](https://docs.github.com/en/rest/deployments/statuses#list-deployment-statuses), [GitHub environments](https://docs.github.com/en/actions/how-tos/deploy/configure-and-manage-deployments/manage-environments#how-environments-relate-to-deployments)
+- **Deployment record.** Identify the production environment from the workflow or the deployment's `production_environment` flag. Read the environment across SHAs to find its current record. Set `deployment` to the record's `sha` and latest `state`. Set its `reported_by_deploy` to true when the actual release action reported that status. Use that authoritative record even if it shows a rollback or has yet to succeed. Use job proof only when there is no authoritative current record. An environment status that reports the enclosing job's result needs job proof. A failed read of the current record gives no proof. [Deployments API](https://docs.github.com/en/rest/deployments/deployments#list-deployments), [Deployment statuses API](https://docs.github.com/en/rest/deployments/statuses#list-deployment-statuses), [GitHub environments](https://docs.github.com/en/actions/how-tos/deploy/configure-and-manage-deployments/manage-environments#how-environments-relate-to-deployments)
+- **Job.** Trace the action that ships to production and the code or artifact it ships. For example, a deploy of the checked-out code can use a checkout pinned to the triggering CI's `head_sha`. For a direct push, the default checkout can use the push SHA. Set `job` and `step` to the names shown in the job results. Set `sha` to the SHA that the latest execution actually ships. Set `step` to an empty string only when success of the whole job proves it shipped that SHA. A step that can report success after ignoring a deploy error gives no proof.
+
+To read job evidence, pass the production job name in the shell variable `job`. Start at the deploy run's latest `attempt` and go back within that run. An omitted or wholly skipped job lets the search continue. Stop at the first attempt with an execution of the production job, even when it failed or its deployment step was skipped. A failed read stops the search. [GitHub jobs API](https://docs.github.com/en/rest/actions/workflow-jobs#list-jobs-for-a-workflow-run-attempt), [GitHub job reruns](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/re-run-workflows-and-jobs)
 
 ```bash
-jobs=$(gh api --hostname <host> --paginate --slurp "repos/<repo>/actions/runs/<deploy id>/attempts/<deploy attempt>/jobs?per_page=100") || exit 1
-printf '%s\n' "$jobs" | jq '[.[].jobs[]]'
+attempt=<deploy attempt>
+jobs='[]'
+while [ "$attempt" -gt 0 ]; do
+  pages=$(gh api --hostname <host> --paginate --slurp "repos/<repo>/actions/runs/<deploy id>/attempts/$attempt/jobs?per_page=100") || exit 1
+  jobs=$(printf '%s\n' "$pages" | jq -c --arg job "$job" '[.[].jobs[] | select(.name == $job and .conclusion != "skipped")]') || exit 1
+  [ "$jobs" = '[]' ] || break
+  attempt=$((attempt - 1))
+done
+printf '%s\n' "$jobs"
+```
+
+To find the deployment record, use these reads.
+
+```bash
 gh api --hostname <host> "repos/<repo>/deployments?environment=<production environment>&per_page=100"
 gh api --hostname <host> "repos/<repo>/deployments/<deployment id>/statuses"
 ```
@@ -173,10 +187,11 @@ jq --argjson jobs "<attempt jobs JSON>" --argjson evidence "<production evidence
   .source.sha as $sha
   | .production_sha = (
       if ($sha | type) == "string" and ($sha | test("^[0-9a-f]{40}$")) and
-         (($evidence.deployment.sha == $sha and $evidence.deployment.state == "success"
-           and $evidence.deployment.reported_by_deploy == true) or
-          ($evidence.sha == $sha and ($evidence.job | type == "string" and length > 0)
-           and ($evidence.step | type) == "string" and shipped))
+         (if $evidence.deployment.reported_by_deploy == true
+          then $evidence.deployment.sha == $sha and $evidence.deployment.state == "success"
+          else $evidence.sha == $sha and ($evidence.job | type == "string" and length > 0)
+               and ($evidence.step | type) == "string" and shipped
+          end)
       then $sha else null end)
 ' <deploy run>
 ```

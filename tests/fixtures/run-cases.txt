@@ -48,6 +48,11 @@ no-deploy-string	$.no_deploy: 'yes' is not of type 'boolean'	.no_deploy = "yes"
 merge-lock-wait-scalar	$.merge_lock_wait: 42 is not of type	.merge_lock_wait = 42
 merge-lock-wait-extra	$.merge_lock_wait: Additional properties are not allowed	.merge_lock_wait.session_id = "extra"
 merge-lock-wait-without-oid	$.merge_lock_wait: 'oid' is a required property	del(.merge_lock_wait.oid)
+merge-lock-wait-without-run-id	$.merge_lock_wait: 'run_id' is a required property	del(.merge_lock_wait.run_id)
+merge-lock-wait-without-slice	$.merge_lock_wait: 'slice' is a required property	del(.merge_lock_wait.slice)
+merge-lock-wait-without-pr	$.merge_lock_wait: 'pr' is a required property	del(.merge_lock_wait.pr)
+merge-lock-wait-without-acquired-at	$.merge_lock_wait: 'acquired_at' is a required property	del(.merge_lock_wait.acquired_at)
+merge-lock-wait-without-stale-notice	$.merge_lock_wait: 'stale_notice' is a required property	del(.merge_lock_wait.stale_notice)
 merge-lock-wait-oid-short	$.merge_lock_wait.oid: 'abc' does not match	.merge_lock_wait.oid = "abc"
 merge-lock-wait-run-id	$.merge_lock_wait.run_id: 'run' does not match	.merge_lock_wait.run_id = "run"
 merge-lock-wait-slice	$.merge_lock_wait.slice: 'A/B' does not match	.merge_lock_wait.slice = "A/B"
