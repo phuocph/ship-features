@@ -1,0 +1,98 @@
+#!/bin/sh
+set -u
+root=$(cd "$(dirname "$0")/.." && pwd)
+deploy="$root/skills/ship-features/deploy.md"
+fail() { echo "  merge_pr_gate_test: $*" >&2; exit 1; }
+fixture=$(mktemp -d "${TMPDIR:-/tmp}/ship-merge-pr-gate.XXXXXX") || exit 1
+trap 'rm -rf "$fixture"' EXIT
+
+gate=$(sed -n '/^## Merge gate$/,/^## Rebase$/p' "$deploy")
+guard=$(printf '%s\n' "$gate" | sed -n '/^   jq -er --arg base/,/^   .* <pull request read>$/p' | sed '1d;$d')
+[ -n "$guard" ] || fail "the merge gate has no pull request guard"
+approved=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+candidate=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
+other=cccccccccccccccccccccccccccccccccccccccc
+pr() {
+  jq -nc --arg state "$1" --arg base "$2" --arg head "$3" --argjson draft "$4" --argjson auto "$5" '
+    {state: $state, baseRefName: $base, headRefOid: $head, isDraft: $draft, autoMergeRequest: $auto}'
+}
+expect_guard() {
+  got=$(printf '%s\n' "$2" | jq -er --arg base main --arg head "${5:-$approved}" \
+    --argjson standalone "$3" --argjson rebase "$4" "$guard") || fail "the guard rejected a valid PR read"
+  [ "$got" = "$1" ] || fail "expected $1 for PR $2 with rebase $4, got $got"
+}
+open=$(pr OPEN main "$approved" false null)
+expect_guard ready "$open" true null
+expect_guard merged "$(pr MERGED main "$approved" false null)" true null
+expect_guard closed "$(pr CLOSED main "$approved" false null)" true null
+expect_guard base "$(pr OPEN release "$approved" false null)" true null
+expect_guard draft "$(pr OPEN main "$approved" true null)" true null
+expect_guard auto_merge "$(pr OPEN main "$approved" false '{}')" true null
+expect_guard head "$(pr OPEN main "$other" false null)" true null
+expect_guard ready "$(pr OPEN main "$approved" true null)" false null
+
+journal=$(jq -nc --arg head "$candidate" '{head: $head, published: false}')
+published=$(printf '%s\n' "$journal" | jq -c '.published = true')
+rebased=$(pr OPEN main "$candidate" false null)
+expect_guard ready "$open" true "$journal"
+expect_guard ready "$rebased" true "$journal"
+expect_guard ready "$rebased" true "$published"
+expect_guard head "$open" true "$published"
+expect_guard head "$(pr OPEN main "$other" false null)" true "$journal"
+expect_guard head "$(pr OPEN main "$other" false null)" true "$published"
+expect_guard head "$(pr OPEN main "$other" false null)" true "$published" "$candidate"
+
+if printf '%s\n' '{"state":"OPEN","baseRefName":"main"}' | jq -er --arg base main --arg head "$approved" \
+  --argjson standalone true --argjson rebase null "$guard" >/dev/null 2>&1; then
+  fail "an incomplete GitHub read went through the pull request guard"
+fi
+
+# Run the gate's actual Checks block against a fake gh.
+printf '%s\n' "$gate" | sed -n '/^   check_exit=0$/,/^   printf .*check_output.*>\&2$/p' |
+  sed -e 's/<number>/7/g' -e 's#<host>/<repo>#github.com/phuocph/ship-features#g' > "$fixture/checks.sh"
+[ -s "$fixture/checks.sh" ] || fail "the merge gate has no GitHub checks block"
+mkdir "$fixture/bin" || exit 1
+cat > "$fixture/bin/gh" <<'GH'
+#!/bin/sh
+[ "$*" = 'pr checks 7 --repo github.com/phuocph/ship-features' ] || exit 99
+printf '%s\n' "$fixture_check_output"
+exit "$fixture_check_exit"
+GH
+chmod +x "$fixture/bin/gh" || exit 1
+expect_checks() {
+  got=$(PATH="$fixture/bin:$PATH" ci_workflow_configured=$2 fixture_check_exit=$3 fixture_check_output=$4 \
+    sh "$fixture/checks.sh" 2> "$fixture/checks.err") || fail "the checks block failed"
+  [ "$got" = "$1" ] || fail "expected check result $1, got $got"
+  [ "$(cat "$fixture/checks.err")" = "$4" ] || fail "the checks block lost the command output"
+}
+expect_checks passed true 0 'test passed'
+expect_checks pending true 8 'test pending'
+expect_checks failed true 1 'test failed'
+expect_checks failed true 1 'no checks reported on the feature branch'
+expect_checks passed false 1 'no checks reported on the feature branch'
+
+# A historical merge can be covered by verified production between it and the tip.
+main_checkout="$fixture/main checkout"
+git init -q "$main_checkout" &&
+  git -C "$main_checkout" config user.name 'Test user' &&
+  git -C "$main_checkout" config user.email 'test@example.org' &&
+  git -C "$main_checkout" commit -qm before --allow-empty || exit 1
+before=$(git -C "$main_checkout" rev-parse HEAD) || exit 1
+git -C "$main_checkout" commit -qm merged-pr --allow-empty || exit 1
+merge_sha=$(git -C "$main_checkout" rev-parse HEAD) || exit 1
+git -C "$main_checkout" commit -qm released --allow-empty || exit 1
+released=$(git -C "$main_checkout" rev-parse HEAD) || exit 1
+git -C "$main_checkout" commit -qm tip --allow-empty || exit 1
+tip=$(git -C "$main_checkout" rev-parse HEAD) || exit 1
+outcome=$(sed -n '/^case .*production_result.* in$/,/^esac$/p' "$deploy")
+[ -n "$outcome" ] || fail "there is no production outcome filter"
+expect_production() {
+  got=$(production_result=$2 production_sha=$3 allow_containing_sha=$4 allow_current_tip=false \
+    main_checkout=$main_checkout tip=$tip merge_sha=$merge_sha sh -c "$outcome") || fail "production check failed"
+  [ "$got" = "$1" ] || fail "expected production result $1, got $got"
+}
+expect_production passed verified "$released" true
+expect_production failed verified "$before" true
+expect_production unverified unverified "$released" true
+expect_production failed verified "$released" false
+expect_production passed verified "$merge_sha" false

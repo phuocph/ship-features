@@ -1,13 +1,15 @@
 ---
 name: ship-features
-description: Build spec files into reviewed pull requests. One sub session builds each slice, a second agent reviews each head, and the run merges each approved pull request, unless the call has --no-merge.
-argument-hint: "[spec file | backlog reference ...] [--run <id>] [--config <file>] [--hammer] [--no-merge | --merge] [--no-deploy | --deploy] [--dry-run] [--agent <name>] [--feature-model <id>] [--feature-effort <level>] [--review-agent <name>] [--review-model <id>] [--review-effort <level>]"
+description: Build spec files into reviewed pull requests or merge one existing pull request.
+argument-hint: "[spec file | backlog reference ...] [--run <id>] [--merge-pr <number> [--no-review]] [--config <file>] [--hammer] [--no-merge | --merge] [--no-deploy | --deploy] [--dry-run] [--agent <name>] [--feature-model <id>] [--feature-effort <level>] [--review-agent <name>] [--review-model <id>] [--review-effort <level>]"
 disable-model-invocation: true
 ---
 
 # Ship features
 
 Arguments: `$ARGUMENTS`. When this line shows the literal text `$ARGUMENTS`, take the arguments from the message of the user.
+
+**One existing pull request.** With `--merge-pr` or `--no-review`, read [merge-pr.md](merge-pr.md) and check its arguments before **State** or **Preflight**. A new `--merge-pr` call starts a new run.
 
 You are the orchestrator. You stand in for the user from the end of preflight to the final report. You order the slices, start one sub session for each slice, approve each gate, run the review of each pull request head, and send the findings back. The sub session writes each line of code and each fix. A reviewer in a new session judges each head, so the author never grades its own work.
 
@@ -203,6 +205,8 @@ Each slice whose head equals `approved_sha` runs the [merge gate](deploy.md#merg
 
 When [After the merge](deploy.md#after-the-merge) reaches **Finish** for the last pull request of the plan, set the status `merged`. For a plan with a later pull request, set the status `building`, send the `NEXT` message with the branch from `pr_branches`, write `owner: sub_session`, and wait for the next `pr_open` report. Then give each `waiting` slice whose slices are now on the base branch the status `queued`, and write its brief. A slice of this ledger is on the base branch only with the status `merged`, after the last pull request of its plan. A spec on the base branch does not free its dependents earlier.
 
+For a finished standalone pull request, use [Remove the worktree](merge-pr.md#remove-the-worktree).
+
 Done when the slice has the status `merged` or `parked`, and the ledger has no `waiting` slice whose slices are all on the base branch.
 
 ## 7. Continue or stop
@@ -229,7 +233,7 @@ Below the table, include the holder of `merge_lock_wait` when it is set. Say tha
 
 Include the raw workflow failures and wait outcomes given by [After the merge](deploy.md#after-the-merge).
 
-Then say how to continue. With `no_merge` false, the sentence says that the run merges each approved pull request. With `no_merge` true, the sentence says that the run merges no pull request and leaves each approved pull request open, and that `--merge` in the next call is a choice for the whole run. [Resume](#resume) says what `--merge` does for each pull request. In both cases, the user answers the open items, and does what the row says for each parked slice that the user wants to start again. Then the user calls the skill again with `--run <run id>` and the arguments of those choices, for example the id of a slice or `--merge`.
+For a standalone pull request, give the continuation from [Stop without merging](merge-pr.md#stop-without-merging) when one is due. For a slice run, say how to continue. With `no_merge` false, the sentence says that the run merges each approved pull request. With `no_merge` true, the sentence says that the run merges no pull request and leaves each approved pull request open, and that `--merge` in the next call is a choice for the whole run. [Resume](#resume) says what `--merge` does for each pull request. In both cases, the user answers the open items, and does what the row says for each parked slice that the user wants to start again. Then the user calls the skill again with `--run <run id>` and the arguments of those choices, for example the id of a slice or `--merge`.
 
 Done when each requested slice has a row, each pull request of the ledger has its URL, and each `parked` and `waiting` slice names what the user must decide.
 
@@ -258,6 +262,8 @@ Done when `dry-run.json` is valid by the schema, has one entry for each requeste
 ## Resume
 
 A call for a run with a ledger continues it. A process can die at any line, also this session, an adapter shell or an agent. Resume first finds what each recorded launch did, then decides. It repairs no state of a dead process on its own.
+
+For a ledger with `spec: null`, apply [Resume one pull request](merge-pr.md#resume-one-pull-request) from point 1.
 
 1. **Take the run.** A call with `--run` and `--dry-run` stops here, before it reads the ledger, and says that a dry run never continues a run. Read `<run directory>/run.json` of run `<id>`. Fill each default of [config.md](config.md) that `config` of the ledger does not have, so a ledger of an older version of the plugin gets each new key. A filled key changes no value of the ledger and no role of `models`, and the next ledger write keeps it. A ledger without `deploy` and `deploys` gets 0 and an empty list. A ledger without `no_merge` gets false, so its run merges as before. A ledger without `no_deploy` gets false, so its run deploys as before. Check `--hammer`, the merge flags and the deploy flags of the call as step 1, point 1, says, with `config` of the ledger and the deploy mode that the second filter below gives. A failure stops here, before each write. Resume chooses no runner, and uses the runner of the ledger. Only when that runner is `desktop`, and the main agent is not `claude` or the check step of [desktop.md](adapters/desktop.md) fails, stop here, before each write, with this message: "Run <id> has the runner `desktop`. Resume it with `claude` in a Claude Desktop chat." When `orchestrator.session_id` is another session, or when it or the id of `self` is null, and `orchestrator.updated_at` is less than 30 minutes old, the old chat can still work. Ask the user "Stop the old chat of run <id> first, then answer yes." and take the run only after the yes. A call that nobody attends stops here. Then write the takeover in one ledger write: the new session id and the time to `orchestrator`, null to `ended_at`, the merge mode to `no_merge`, and the deploy mode to `no_deploy`. So a run that this call took never has the merge mode or the deploy mode of an earlier call, also when the session stops right after the write. `<merge flag>` is `--merge`, `--no-merge`, or an empty string for a call without one of the two. This filter gives the merge mode. `--merge` gives false, `--no-merge` gives true, and a call without one of the two keeps `no_merge` of the ledger:
 

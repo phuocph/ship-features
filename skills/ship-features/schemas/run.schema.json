@@ -335,6 +335,12 @@
     },
     "slices": {
       "type": "object",
+      "if": {
+        "not": { "$ref": "#/$defs/spec_slices" }
+      },
+      "then": {
+        "maxProperties": 1
+      },
       "propertyNames": {
         "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$"
       },
@@ -346,7 +352,7 @@
             "type": "string"
           },
           "spec": {
-            "type": "string"
+            "type": ["string", "null"]
           },
           "source": {
             "type": "string"
@@ -488,6 +494,32 @@
                   ],
                   "pattern": "^[0-9a-f]{40}$"
                 },
+                "rebase": {
+                  "type": ["object", "null"],
+                  "additionalProperties": false,
+                  "required": ["head", "tip", "source_repo", "source_ref", "published"],
+                  "properties": {
+                    "head": {
+                      "type": "string",
+                      "pattern": "^[0-9a-f]{40}$"
+                    },
+                    "tip": {
+                      "type": "string",
+                      "pattern": "^[0-9a-f]{40}$"
+                    },
+                    "source_repo": {
+                      "type": "string",
+                      "pattern": "^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$"
+                    },
+                    "source_ref": {
+                      "type": "string",
+                      "pattern": "^refs/heads/.+$"
+                    },
+                    "published": {
+                      "type": "boolean"
+                    }
+                  }
+                },
                 "round": {
                   "type": "integer",
                   "minimum": 0
@@ -571,6 +603,19 @@
                 "failed_reviews"
               ]
             }
+          }
+        },
+        "if": {
+          "properties": {
+            "spec": { "type": "null" }
+          }
+        },
+        "then": {
+          "properties": {
+            "source": { "const": "pull-request" },
+            "owner": { "enum": ["orchestrator", null] },
+            "session_id": { "type": "null" },
+            "prs": { "minItems": 1, "maxItems": 1 }
           }
         },
         "required": [
@@ -789,6 +834,13 @@
     "deploys"
   ],
   "$defs": {
+    "spec_slices": {
+      "additionalProperties": {
+        "properties": {
+          "spec": { "type": "string" }
+        }
+      }
+    },
     "resolved_config": {
       "required": [
         "base",
@@ -944,6 +996,7 @@
       "config"
     ],
     "properties": {
+      "slices": { "$ref": "#/$defs/spec_slices" },
       "config": {
         "properties": {
           "sub_session": {

@@ -29,6 +29,16 @@ Runs of one clone share the [merge lock](deploy.md#merge-lock). The lock is `ref
 
 Each run reads the ledgers of other runs to find slice or branch conflicts. The lock status reads the holder's `ended_at` and `orchestrator.updated_at`. It gives `health` as `ended` if the holder ended, `stalled` if its last write is at least the waiting run's `limits.stall_minutes` old, and `active` otherwise. When it cannot read that ledger time, it uses the acquisition time. No run clears another run's lock.
 
+### Pull request membership
+
+For [one pull request](merge-pr.md), check every pull request in each open ledger. Use the `url` from GitHub. Read the [merge lock](deploy.md#merge-lock) first. Pass `owner.ledger` when held and an empty string when free.
+
+```sh
+sh "<skill>/scripts/pr-membership.sh" "<main checkout>/<state_dir>/runs" "<pull request URL>" "<holder ledger or empty string>"
+```
+
+The script matches the host, repository and pull request number. It returns the run ids as one JSON list. An empty list means no open run contains the pull request. A non-zero exit stops the call. Report the error.
+
 ## Fields
 
 - `ended_at` is null while the run works. The orchestrator writes the time with the final report, after the end of each turn ([End of a run](SKILL.md#7-continue-or-stop)). Resume sets it to null again.
@@ -50,7 +60,7 @@ Each run reads the ledgers of other runs to find slice or branch conflicts. The 
 
 Each slice of `slices` is keyed by its id, a slug of lowercase ASCII with hyphens:
 
-- `spec` is the path of the spec copy in the run directory. `source` comes from the spec.
+- `spec` is the path of the spec copy in the run directory. `source` comes from the spec. A [run for one pull request](merge-pr.md) has one entry in `slices`. Its `spec` and `session_id` are null, `source` is `pull-request`, and `prs` has one entry.
 - `parked_from` is the status before a park. A restart gives the slice this status when the park reasons name no other.
 - `owner` is `orchestrator` or `sub_session`, the side that owes the next action. It is null for a slice that is `waiting`, `parked` or `merged`.
 - `next` is the one action that the orchestrator does next for the slice, with its step and point. Write it as a full sentence, because a compaction can leave it as the only record.
@@ -59,7 +69,8 @@ Each slice of `slices` is keyed by its id, a slug of lowercase ASCII with hyphen
 - `wanted_changes` has each change to `protected_paths` that a report asks for. The final report gives them to the user.
 - `gates_passed` has the name of each approved gate. `plan_rounds` counts the rounds of changes on the current gate. Set it to 0 after each approval.
 - `pr_branches` has the branch of each pull request of the approved plan, in order. Its length is the number of pull requests. `branch` is the branch of the current pull request. [Step 3](SKILL.md#3-read-the-report) writes it, and adds the entry of `prs`, when it accepts a `pr_open` report.
-- In `prs`, `round` counts the reviews that gave a verdict, and never goes down. `cap_base` is the `round` at the last restart after `review_cap`, else 0. The cap of `review.max_rounds` counts the rounds after `cap_base`. `try` counts the review runs of the current round, and [review.md](review.md) sets it to 0 with each new round. `reviewed_sha` is the head of the last review. `approved_sha` is the head that the reviewer approved, and null when the last review did not approve its head. `base_sha` is the merge base before a `REBASE` message, and null when no rebase is open. `follow_ups` counts the findings in the pull request body. `replies` counts the replies of **Real use** of [review.md](review.md). `sent_back` counts the `HEAD` and `CHECKS` messages. `failed_reviews` counts the failed review runs in a row. `closed` is true after someone closed the pull request without a merge. `merged` is true after the merge, and `merge_sha` is the commit on the base branch.
+- In `prs`, `round` counts the reviews that gave a verdict, and never goes down. `cap_base` is the `round` at the last restart after `review_cap`, else 0. The cap of `review.max_rounds` counts the rounds after `cap_base`. `try` counts the review runs of the current round, and [review.md](review.md) sets it to 0 with each new round. `reviewed_sha` is the head of the last review. `approved_sha` is the head approved for merge. It is null when no head is approved. `base_sha` is the merge base of the approved head before rebase. It is null when no rebase is open. `follow_ups` counts the follow-up findings that the run records. `replies` counts the replies of **Real use** of [review.md](review.md). `sent_back` counts the `HEAD` and `CHECKS` messages. `failed_reviews` counts the failed review runs in a row. `closed` is true after someone closed the pull request without a merge. `merged` is true after the merge, and `merge_sha` is the commit on the base branch.
+- In `prs`, `rebase` records a [standalone rebase](merge-pr.md#rebase) before push. It has the new `head`, the base `tip` used for the rebase, the `source_repo` as `<owner>/<name>`, and the full `source_ref` under `refs/heads/`. Its `published` is true once GitHub confirms the candidate on that source. The `rebase` field is null or absent when there is no recorded candidate.
 
 ## Status values
 
@@ -93,7 +104,7 @@ A `pause` stops the whole run. The user owes the fix, and the slice of the pause
 
 ## Park reasons
 
-A parked slice starts again when the user names it in the arguments or answers its question. The last column says what the restart does. A restart to the status `planning`, `building` or `reviewing` waits for the [parallel cap](SKILL.md#2-start-a-slice).
+A parked slice starts again when the user names it in the arguments or answers its question. The last column says what the restart does. A restart to the status `planning`, `building` or `reviewing` waits for the [parallel cap](SKILL.md#2-start-a-slice). A parked entry for a [run for one pull request](merge-pr.md) uses the continuation in that file.
 
 | Reason | Cause | The restart |
 |---|---|---|

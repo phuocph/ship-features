@@ -302,7 +302,7 @@ The orchestrator runs `deploy.command` and `deploy.version_command` as the confi
 
 ## CI status
 
-With `ci.status_context`, the CI result of a head is the commit status of that context. `gh pr checks` and the checks of GitHub Actions do not count. The sub session runs `ci.command` on the pushed head, as its brief says, and the command writes the status. The orchestrator never runs `ci.command`.
+With `ci.status_context`, the CI result of a head is the commit status of that context. `gh pr checks` and the checks of GitHub Actions do not count. The sub session runs `ci.command` on the pushed head, as its brief says, and the command writes the status. For a standalone pull request, [Local CI](merge-pr.md#local-ci) runs the command after a rebase.
 
 Read the status of the head `<sha>` with these lines:
 
@@ -333,20 +333,43 @@ On `acquired` or `owned`, keep the returned `oid` and write the continuation to 
 
 **Release.** When this pull request holds the lock, write `Release merge lock <oid> then <full continuation>` to `next`. The continuation names the next step, including its park reason or message when applicable. Then call `sh "<skill>/scripts/merge-lock.sh" release "<main checkout>" "<run directory>/run.json" <slice> <number> "<oid>"`. After `released`, write the continuation to `next` before doing it. On `changed`, read the lock. A different `oid` means the old lock is gone and the run can continue. Leave that new lock alone. If the old `oid` remains, stop with `merge_lock_error`. [Resume](SKILL.md#resume) uses the same release step.
 
-**Before a merge.** Keep the lock through [Rebase](#rebase), including the sub session's `REBASE` turn and its `ci.command`. Keep it through **Checks**, including a pending check, and **Merge**. Release it before parking the slice, sending `CHECKS`, starting a new review round or ending the run. A closed pull request parks by the same release rule. If the run started a merge and cannot read whether it happened, keep the lock for [Resume](SKILL.md#resume). After any release, an open pull request starts the next merge gate from point 1.
+**Before a merge.** Keep the lock through [Rebase](#rebase) and through its `ci.command`. Keep it through **Checks**, including a pending check, and **Merge**. Release it before parking the slice, sending `CHECKS`, starting a new review round or ending the run. A closed pull request parks by the same release rule. If the run started a merge and cannot read whether it happened, keep the lock for [Resume](SKILL.md#resume). After any release, an open pull request starts the next merge gate from point 1.
 
 ## Merge gate
 
 Each approved pull request runs the merge gate, always from its start. It runs after an approved review, after the `pr_open` report of a rebase, on a Resume, for a `deploy_behind` slice whose production is current, and after each wait inside the gate. Points 1 to 4 run before the first take. A pull request that already holds the lock keeps it while it repeats the gate. Each run reads each value again. Between the last read and the merge, wait for nothing.
 
+**Standalone.** An entry with `spec: null` follows [Stop without merging](merge-pr.md#stop-without-merging) whenever this gate would park it. Keep the gate's reason. Follow that stop step for a moved head or a failed check too.
+
 **Merge off.** Read `no_merge` of the ledger at the start of each run of the gate, because a Resume can change it. With `no_merge` true, the gate runs only point 1 and point 3. When no case of point 1 applies and point 3 finds no item, park the slice with `merge_off` and leave the pull request open. Points 2 and 4 to 7 do not run, so the run starts no `gh pr merge` and sends no `REBASE`. The park reasons of [ledger.md](ledger.md#park-reasons) say how the slice continues.
 
-1. **Pull request.** `gh pr view <number> --json state,baseRefName,headRefOid,autoMergeRequest,mergeCommit`.
-   - `MERGED`: run [After the merge](#after-the-merge).
-   - `CLOSED`: release any lock for this pull request. Then write `closed: true` and park the slice with `pr_closed`.
-   - `baseRefName` is not `base.branch`: park the slice with `needs_user`, with the base in `reason`.
-   - `headRefOid` is not `approved_sha`: start a new round at point 1 of [review.md](review.md).
-   - `autoMergeRequest` is not null: park the slice with `needs_user`. Auto-merge can merge the pull request later without this gate. The user decides.
+1. **Pull request.** `gh pr view <number> --json state,baseRefName,headRefOid,autoMergeRequest,mergeCommit,isDraft`. Use `approved_sha` for `<expected sha>`. Set `<standalone>` to `true` when the entry has `spec: null`. Pass the pull request's `rebase` or `null` as `<rebase JSON>`. A candidate used by this guard does not become `approved_sha`.
+
+   ```bash
+   jq -er --arg base "<base.branch>" --arg head "<expected sha>" --argjson standalone "<standalone>" --argjson rebase "<rebase JSON>" '
+     def expected_head:
+       if $rebase != null and ($rebase.published or .headRefOid == $rebase.head) then $rebase.head else $head end;
+     if .state == "MERGED" then "merged"
+     elif .state == "CLOSED" then "closed"
+     elif .state != "OPEN" or (.baseRefName | type) != "string" or (.headRefOid | type) != "string"
+       or (has("autoMergeRequest") | not) or ($standalone and (.isDraft | type) != "boolean")
+     then error("incomplete pull request read")
+     elif .baseRefName != $base then "base"
+     elif .headRefOid != expected_head then "head"
+     elif .autoMergeRequest != null then "auto_merge"
+     elif $standalone and .isDraft then "draft"
+     else "ready" end
+   ' <pull request read>
+   ```
+
+   - `ready`: continue to the next point.
+   - `merged`: run [After the merge](#after-the-merge).
+   - `closed`: release any lock for this pull request. Then write `closed: true` and park the slice with `pr_closed`.
+   - `base`: park with `needs_user` and name the base in `reason`.
+   - `head`: for a standalone pull request, stop with `needs_user` and give both SHAs. For a slice with a spec, start a new round at point 1 of [review.md](review.md).
+   - `auto_merge`: park with `needs_user` and name auto-merge in `reason`. Auto-merge can merge the pull request later without this gate.
+   - `draft`: stop with `needs_user` and say that the pull request is a draft.
+   - A failed filter is a failed GitHub read.
 2. **Merge queue.** `<owner>` and `<name>` are the two parts of `<repo>`:
 
    ```bash
@@ -355,7 +378,7 @@ Each approved pull request runs the merge gate, always from its start. It runs a
    ```
 
    Exit 0 with `none` passes. `queue` parks the slice with `needs_user`, because a queue merges after this gate, so the run never puts a pull request into a queue. Each other result is a failed read.
-3. **User items.** The pull request has none of the items of the section `merge.user_items` of `rules.file` on the base branch. Check each item against `gh pr diff <number>` and the explanation of the last review. A "Scope" bullet that the approved plan gives to a later pull request is not a missing bullet. When an item applies, park the slice with `user_item`, name the item in `reason`, and leave the pull request open.
+3. **User items.** The pull request has none of the items of the section `merge.user_items` of `rules.file` on the base branch. Check each item against `gh pr diff <number>`. Use the last review explanation too when there was a review. A "Scope" bullet that the approved plan gives to a later pull request is not a missing bullet. When an item applies, park the slice with `user_item`, name the item in `reason`, and leave the pull request open.
 4. **Deploy.** Read the [merge lock](#merge-lock). If another pull request holds it, write `Wait for merge lock for pull request <number>, then run the merge gate.` in `next`. Go to [Waiting for the merge lock](SKILL.md#waiting-for-the-merge-lock). If free, keep its `oid` for the take before **Base**. Then run these checks:
    - With `ci.workflow`, read the CI push runs of [Deploy state](#deploy-state). Wait for each run that is not completed.
    - With `deploy.workflow`, read the deploy runs and wait for active ones as [Deploy state](#deploy-state) says. Read the production result there. On `failed` with hammer off, write a `pause` with `deploy_failed`.
@@ -364,23 +387,37 @@ Each approved pull request runs the merge gate, always from its start. It runs a
 
    Before acting on a failed check or parking at this point, read the lock again. Wait if another pull request now holds it. If the free `oid` changed, restart the merge gate. Otherwise act on the check.
 
-   If the checks pass and the lock was free, take it as [Merge lock](#merge-lock) says. A successful take with that `oid` proves that no run took the lock during the checks. When the pull request already holds it, continue with the same lock. Only then go to **Base**.
+   If the checks pass and the lock was free, take it as [Merge lock](#merge-lock) says. A successful take with that `oid` proves that no run took the lock during the checks. When the pull request already holds it, continue with the same lock. If `rebase` is not null, return to **Publish** of [Standalone Rebase](merge-pr.md#rebase) to reconcile the candidate. In each other case go to **Base**.
 5. **Base.** Read the tip of the base from GitHub, fetch that commit, and check that it is an ancestor of the head:
 
    ```bash
-   tip=$(gh api --hostname <host> "repos/<repo>/git/ref/heads/<base.branch>" --jq .object.sha) && [ -n "$tip" ] || exit 1
-   git fetch <base.remote> "$tip" || exit 1
+   tip=$(gh api --hostname <host> "repos/<repo>/git/ref/heads/<base.branch>" --jq .object.sha) && [ -n "$tip" ] || exit 2
+   git fetch <base.remote> "$tip" || exit 2
    git merge-base --is-ancestor "$tip" <approved_sha>
    ```
 
    Exit 0 passes. Exit 1 of the last line means that the tip moved. Go to [Rebase](#rebase) with `<tip>`. Each other failure merges nothing, and writes a `pause` with `github_unreadable`.
-6. **Checks.** With `ci.status_context`, read the [CI status](#ci-status) of `approved_sha`. `success` passes, and each other output is a failed check. Without `ci.status_context`, run `gh pr checks <number>` on `approved_sha`:
-   - Exit 0 passes.
-   - The output "no checks reported" passes only when the config has no `ci.workflow`. With `ci.workflow`, it is a failed check.
-   - A pending check: wait with `gh pr checks <number> --watch` as [Turns](SKILL.md#turns) waits for a command, then run the merge gate again.
-   - Each other non-zero exit is a failed check.
+6. **Checks.** Use `approved_sha` as the check SHA. [Standalone Rebase](merge-pr.md#rebase) calls this point with its candidate SHA in place of `approved_sha`. For a standalone pull request, before and after the check read, use the **Pull request** point with the check SHA as `<expected sha>`. On any result other than `ready`, follow that result and discard the check read.
 
-   A failed check merges nothing. Send the `CHECKS` message and write `owner: sub_session`. The fix gives a new head and a new round.
+   With `ci.status_context`, read the [CI status](#ci-status) of the check SHA. `success` passes, and each other output is a failed check. Without `ci.status_context`, use the GitHub checks. Set `ci_workflow_configured` to `true` when `ci.workflow` is set, else `false`.
+
+   ```bash
+   check_exit=0
+   check_output=$(gh pr checks "<number>" --repo "<host>/<repo>" 2>&1) || check_exit=$?
+   case "$check_exit:$check_output" in
+     0:*) printf '%s\n' passed ;;
+     8:*) printf '%s\n' pending ;;
+     *"no checks reported"*)
+       if [ "$ci_workflow_configured" = false ]; then printf '%s\n' passed
+       else printf '%s\n' failed; fi ;;
+     *) printf '%s\n' failed ;;
+   esac
+   printf '%s\n' "$check_output" >&2
+   ```
+
+   For `pending`, wait with `gh pr checks <number> --watch` as [Turns](SKILL.md#turns) waits for a command. Then run the merge gate again. For a standalone rebase candidate, record and return to **Verify** of [Standalone Rebase](merge-pr.md#rebase).
+
+   On failure, name the failed checks in [Stop without merging](merge-pr.md#stop-without-merging) for a standalone pull request. For a slice with a spec, send the `CHECKS` message and write `owner: sub_session`. The fix gives a new head and a new round.
 7. **Merge.** Write `merge <number> at <approved_sha>` in `next`. Then run `gh pr merge <number> --repo <host>/<repo> --<merge.method> --match-head-commit <approved_sha>`. The command has no `--auto`. `--match-head-commit` takes the SHA of 40 characters, and GitHub merges only when the head is that SHA. Then run [After the merge](#after-the-merge).
 
 The plugin deletes no branch. The repository setting "Automatically delete head branches" (`delete_branch_on_merge`) deletes the branch of a pull request that GitHub merged. Preflight reads it and names it in its message.
@@ -391,28 +428,37 @@ Each merge with `deploy.workflow` deploys. The start of a run is the request of 
 
 Only the **Base** point of the [merge gate](#merge-gate) starts a rebase.
 
+For an entry with `spec: null`, use [Standalone Rebase](merge-pr.md#rebase) while holding the same lock. The steps below are for a slice with a spec.
+
 1. In the worktree, `<old base>` is `git merge-base <tip> <approved_sha>`. The pull request has merge commits when `git rev-list --merges <old base>..<approved_sha>` prints a line. Write `base_sha` (`<old base>`), the `next` "send REBASE", and a new turn out prefix to the ledger, as [Turns](SKILL.md#turns), point 1, says. Send the `REBASE` message of [session-brief.md](session-brief.md) with `<approved_sha>`. Use the merge form when the pull request has merge commits, else the rebase form. Then write the `next` "compare the ranges after the pr_open report" and `owner: sub_session`.
 2. A `pr_open` report of a pull request with `base_sha` comes back here, not to a review round. `<new base>` is `git merge-base <base.remote>/<base.branch> <new head>` after a fetch. The shortcut applies only when neither `<base_sha>..<approved_sha>` nor `<new base>..<new head>` has a merge commit, because `git range-diff` leaves out merge commits. With the shortcut, run `git range-diff <base_sha>..<approved_sha> <new base>..<new head>` in the worktree. When each patch is the same (each line of the output has `=`), check the new head by the **Checks** point of the [merge gate](#merge-gate), with the new head in place of `approved_sha`. A pending check waits as that point says, and then this point runs again from its start. When the checks pass, write the new head to `approved_sha`, set `base_sha` to null, and run the merge gate. A failed check sends no `CHECKS` message here. It is one of the other cases. In each other case, set `base_sha` to null and start a new round at point 1 of [review.md](review.md).
 3. A `blocked` report after a `REBASE` message with a `DROPPED:` line parks the slice with `needs_user`, when the head on GitHub and the head of the worktree are both `<approved_sha>`. Put the line and the `range-diff` output of the report in `reason`. Another round on that head would get the same rebase. Each other `blocked` report after a `REBASE` message, for example a push that GitHub rejected because the branch has a commit that the worktree has not, sets `base_sha` to null and starts a new round at point 1 of [review.md](review.md).
 
 ## After the merge
 
-Run this procedure for each merged pull request of a slice, also for a merge by the user. Keep any lock that this pull request holds through the waits.
+Use these steps for each merged pull request in the ledger, including a merge by the user. Keep any lock that this pull request holds through the waits.
 
-1. **Confirm.** `gh pr view <number> --json state,baseRefName,mergeCommit,autoMergeRequest`. A failed read, including `MERGED` without a merge SHA, writes a `pause` with `github_unreadable` and keeps the action in `next`.
-   - `MERGED`: when `baseRefName` is not `base.branch`, release the lock and park the slice with `needs_user` and the base in `reason`. Else write `merged: true` and that `merge_sha`, with `owner: orchestrator`. Write `After the merge: wait for pull request <number>` in `next` for a new wait. Keep a more specific wait or action that Resume already found.
-   - `CLOSED`: release the lock. Then write `closed: true` and park with `pr_closed`.
-   - `OPEN`: if `autoMergeRequest` is not null, run `gh pr merge <number> --disable-auto`. Then release the lock and park the slice with `needs_user` and the state.
+1. **Confirm.** `gh pr view <number> --json state,baseRefName,mergeCommit,autoMergeRequest,headRefOid,isDraft`. A failed read, including `MERGED` without a merge SHA, writes a `pause` with `github_unreadable` and keeps the action in `next`.
+   - `MERGED`: when `baseRefName` is not `base.branch`, release the lock and park the slice with `needs_user` and the base in `reason`. For a standalone entry, use [Stop without merging](merge-pr.md#stop-without-merging) for that park. Else write `merged: true` and that `merge_sha`, with `owner: orchestrator`. Write `After the merge: wait for pull request <number>` in `next` for a new wait. Keep a more specific `After the merge` continuation that the caller already set.
+   - `CLOSED`: release the lock. Then write `closed: true` and park with `pr_closed`. For a standalone entry, use [Stop without merging](merge-pr.md#stop-without-merging) for that park.
+   - `OPEN`: for a standalone pull request, use [Stop without merging](merge-pr.md#stop-without-merging) with the reason from **Pull request** of the merge gate. If it gives `ready`, report that the merge did not happen. For a slice with a spec, if `autoMergeRequest` is not null, run `gh pr merge <number> --disable-auto`. Then release the lock and park that slice with `needs_user` and the state.
 2. **Waits.** Use the first case that applies.
    - If `failures` already records an accepted hammer failure for this merge SHA, slice and pull request, go to **Finish**. If `next` records the decision to accept a failed deploy by command with hammer, continue at point 7 of [Deploy by command](#deploy-by-command).
    - A Resume whose `next` says a newer owned pull request must cover this merge follows **Older merge of the same run** in [Deploy by command](#deploy-by-command).
-   - A Resume with `deploy.command` and a recorded lock take reads the lock again. Use current ownership for `<locked>`. Run the route filter in [Deploy by command](#deploy-by-command) with the current ledger before following the saved action. On `0`, go to **Finish** before a production read or a command. Follow the route for each other result.
+   - A Resume with `deploy.command` and a recorded lock take for **Take before a command** reads the lock again. Use current ownership for `<locked>`. Run the route filter in [Deploy by command](#deploy-by-command) with the current ledger before following the saved action. On `0`, go to **Finish** before a production read or a command. Follow the route for each other result.
    - A Resume whose `next` records a lock take before a CI rerun follows **Take** in [Merge lock](#merge-lock).
-   - For a failed deploy by command on Resume, use the route filter before entering Repair. Follow the result of [Deploy by command](#deploy-by-command), also when `next` records Repair.
+   - For a failed deploy by command on Resume, use the route filter before entering Repair. Follow the result of [Deploy by command](#deploy-by-command), also when `next` records Repair. For a standalone deploy whose `next` records a stale SHA repair and whose route is `1`, enter [Deploy repair](#deploy-repair) without starting a command.
    - For each other record in `deploys` for this `merge_sha`, use the same route filter before reading CI again.
    - A Resume whose `next` records terminal CI repair follows [Deploy repair](#deploy-repair). With `deploy.workflow`, follow the same section when `next` records a failed deploy's Repair.
+   - For a standalone pull request with `deploy.workflow`, or when `next` records the production check of an already merged pull request or a lock take or wait for that check, follow [Already merged](#already-merged). Then continue to the next case if that step did not finish or stop the waits.
    - With `ci.workflow` or `deploy.workflow`, wait for the runs of the merge as the rest of this section says. With `deploy.command`, run [Deploy by command](#deploy-by-command) after the `ci.workflow` run passes, or right away without `ci.workflow`.
 3. **Finish.** When the waits pass, when there is nothing to wait for, or when hammer mode records a failed deploy in `failures`, release the lock. The continuation is Finish the pull request in [step 6](SKILL.md#6-finish-the-pull-request). This also applies to a parked slice.
+
+### Already merged
+
+Before a standalone `deploy.workflow` wait, keep the held lock or take it by [Merge lock](#merge-lock). Do the same before this production check when `ci.workflow` and `deploy.command` are set and `no_deploy` is false. Keep `After the merge` and the full continuation in `next`. When another pull request holds the lock, wait by [Waiting for the merge lock](SKILL.md#waiting-for-the-merge-lock) and return to **Confirm** with that continuation. On Resume of a recorded take for this check, use **Take** in [Merge lock](#merge-lock) with that continuation.
+
+When `next` is `After the merge: check production for already merged pull request <number>`, check production with `deploy.workflow` or with `ci.workflow` and an enabled `deploy.command`. Read [Production of a merge](#production-of-a-merge). Use **Production outcome** with `allow_containing_sha` true. On `passed`, go to **Finish**. On `unverified`, keep the lock and stop by the failed production read rule of [Deploy repair](#deploy-repair). On `failed`, continue the normal waits. With only `deploy.command`, its **Take before a command** step does this check before any command starts. With deploy off or not configured, continue the normal CI wait or **Finish**.
 
 **Terminal CI failure.** When only CI is due for this merge, including a merge with no deploy configured or enabled, release the lock and stop the run. The release continuation keeps the CI wait in `next` for a later Resume and names the failure for this report. If the CI failure prevents a deploy, keep the lock. Write `After the merge: Repair CI for pull request <number> at <merge_sha>` in `next`, along with the recorded CI action or wait. Keep that original action if repair fails again. Go to step 7 and report the failure.
 
@@ -467,7 +513,7 @@ Use `passed` to finish the wait. Use `failed` as a deploy failure with the kind 
 
 **Hammer mode.** Read `hammer` of the ledger before each step of these waits, because a Resume can change it.
 
-**Hammer off.** For a terminal failure of the CI wait, follow **Terminal CI failure**. For a failed deploy wait, write `After the merge: Repair <number> at <merge_sha>` in `next` and keep any held lock. Go to step 7 and put the failed deploy first in the report. When retaining the lock, the notice says the run holds it and gives the Resume command to use after repair. The user decides the revert or the rollback.
+**Hammer off.** For a terminal failure of the CI wait, follow **Terminal CI failure**. For a failed deploy wait, write `After the merge: Repair <number> at <merge_sha>` in `next`, unless `next` already records the stale deploy repair. Keep any held lock. Go to step 7 and put the failed deploy first in the report. When retaining the lock, the notice says the run holds it and gives the Resume command to use after repair. The user decides the revert or the rollback.
 
 **Hammer on.**
 
@@ -497,15 +543,15 @@ On `true`, write `After the merge: rerun <workflow run id> from attempt <observe
 
 With `deploy.workflow`, wait for an active deploy of the base or of unknown source with the limits of [After the merge](#after-the-merge). Then read the production result in [Deploy state](#deploy-state) and fetch the tip of the base. With `deploy.command`, fetch the tip of the base and read [Production by command](#production-by-command) with that tip. Its `current` and `behind` results give a verified SHA. A failed read or fetch gives no proof. A valid production SHA is on the base. Check ancestry with `git -C "<main checkout>" merge-base --is-ancestor "<ancestor sha>" "<descendant sha>"`. Exit 0 proves ancestry. Exit 1 means there is no ancestry.
 
-**Production outcome.** Set `production_result` and `production_sha` to the result and SHA of the read. Use `verified` for a verified SHA and `unverified` for a failed read or fetch. Set `tip` to the fetched tip and `merge_sha` to the confirmed merge SHA. Set `allow_current_tip` to `true` only where the caller allows the current base tip. Use `main_checkout` for the main checkout path.
+**Production outcome.** Set `production_result` and `production_sha` to the result and SHA of the read. Use `verified` for a verified SHA and `unverified` for a failed read or fetch. Set `tip` to the fetched tip and `merge_sha` to the confirmed merge SHA. Set `allow_current_tip` to `true` only where the caller allows the current base tip. Set `allow_containing_sha` to `true` only where the caller allows any verified production SHA that contains the merge. Use `main_checkout` for the main checkout path.
 
 ```bash
 case "$production_result" in
   verified)
     if [ "$production_sha" = "$merge_sha" ]; then
       printf '%s\n' passed
-    elif [ "$allow_current_tip" = true ] && [ "$production_sha" = "$tip" ]; then
-      if git -C "$main_checkout" merge-base --is-ancestor "$merge_sha" "$tip"; then
+    elif [ "${allow_containing_sha:-false}" = true ] || { [ "$allow_current_tip" = true ] && [ "$production_sha" = "$tip" ]; }; then
+      if git -C "$main_checkout" merge-base --is-ancestor "$merge_sha" "$production_sha"; then
         printf '%s\n' passed
       else
         case "$?" in
@@ -525,9 +571,9 @@ esac
 
 When `next` records terminal CI repair and `no_deploy` is true, continue the recorded CI checks and any recorded rerun without fetching the base or reading production. Keep any recorded attempt in `next`. If CI passes, continue from the end of the CI wait in [After the merge](#after-the-merge). If a terminal CI failure remains, follow its **Terminal CI failure** rule.
 
-For each other repair, read [Production of a merge](#production-of-a-merge) and use its **Production outcome** with `allow_current_tip` true. On `passed`, go to **Finish** in [After the merge](#after-the-merge). Keep the old record of a failed deploy by command. On `unverified`, follow the failed-read rule below. On `failed`, follow the rule for this repair.
+For each other repair, read [Production of a merge](#production-of-a-merge) and use its **Production outcome** with `allow_current_tip` true. For a standalone deploy by command, use `allow_containing_sha` true too. On `passed`, go to **Finish** in [After the merge](#after-the-merge). Keep the old record of a failed deploy by command. On `unverified`, follow the failed-read rule below. On `failed`, follow the rule for this repair.
 
-- **Failed deploy.** Read production on Resume when `next` records Repair or a record of `deploys` shows a failed deploy for the held merge. A Resume with `--no-merge` or `--no-deploy` still checks a failed deploy whose lock it holds. The holder needs proof of the repair even when Resume switches to hammer. Without proof keep the lock, record Repair in `next`, and report the failed repair at step 7. For a failed deploy with no lock, follow the failed deploy rule for the current hammer mode. A failed command in this case uses point 7 and records the hammer decision first when hammer is on. Repair itself starts no deploy.
+- **Failed deploy.** Read production on Resume when `next` records Repair or a record of `deploys` shows a failed deploy for the held merge. A Resume with `--no-merge` or `--no-deploy` still checks a failed deploy whose lock it holds. The holder needs proof of the repair even when Resume switches to hammer. Without proof keep the lock and report the failed repair at step 7. Keep the recorded Repair or write it to `next`. For a failed deploy with no lock, follow the failed deploy rule for the current hammer mode. A failed command in this case uses point 7 and records the hammer decision first when hammer is on. Repair itself starts no deploy.
 - **Terminal CI failure.** A repair can pass after the user deploys by hand, even when the original CI still failed. When the read succeeds without proof of repair, continue the recorded CI checks and any recorded rerun. If CI passes, continue the normal waits and deploy. If CI still has a terminal failure, keep the terminal CI action and lock.
 
 On `unverified` or a failed production read, keep the lock and the recorded repair. Write a `pause` with `github_unreadable` for a failed GitHub read or base check, or `production_unreadable` as [Production by command](#production-by-command) says.
@@ -546,10 +592,12 @@ jq -r --arg m "<merge_sha>" --argjson locked "<locked>" '.no_deploy as $off | [.
 
 Once the lock is held, read [Production of a merge](#production-of-a-merge). On a failed read, stop as [Production by command](#production-by-command) says. If the valid production SHA equals or contains the merge SHA, the deploy wait passes without a command. If a record already exists for that command, keep it. Write `result: passed`, `exit: null`, the observed SHA to `version`, and the time to `ended`. Then go to point 6 for a worktree that already exists and go to point 7.
 
+For a standalone pull request whose merge is not in production and whose `merge_sha` differs from the fetched base tip, go to the failed deploy wait of **Hammer off**. Record `After the merge: Repair stale deploy for pull request <number> at <merge_sha>` in `next` and name the tip and the merge SHA in the report. For a command already recorded but never started, set its `result` to `failed` and its `ended` to the time of this check.
+
 **Older merge of the same run.** When this run holds the lock for another pull request, use [Give post-merge work the lock](SKILL.md#give-post-merge-work-the-lock). With a confirmed newer owner whose merge SHA contains this merge, write `After the merge: wait for owned pull request <owner number> to cover pull request <number>`. In the ordered list of [Resume](SKILL.md#resume), keep each earlier read-only wait in place and skip this local deploy until the owner finishes. Resume reads that marker even after the owner releases the lock. Read production and check if it contains the older merge by **Take before a command**. If it does, finish the waits. Otherwise keep its `next`, write a `pause` with `deploy_failed`, and say that the user needs to repair production. An older deploy would replace the newer release.
 
 1. **Record.** Add 1 to `deploy` of the ledger. `<k>` is the new value. `<deploy worktree>` is the absolute path `<main checkout>/<worktree_dir>/<run id>.deploy-<k>`, by the pattern of a [probe](SKILL.md#probes). `<out prefix>` is `<run directory>/deploy-<k>`. Add a record to `deploys` with `k`, `slice`, `pr`, `merge_sha`, `<out prefix>.log` in `log`, and null in `started`, `ended`, `exit`, `version` and `result`. Write `After the merge: deploy <k> of <merge_sha>` in `next`, and write the ledger.
-2. **Worktree.** Run `git fetch <base.remote> <base.branch>`. Then create a detached worktree at the merge SHA. No Git hook of the repository runs. When the path exists from an earlier try of this deploy, use it. On failure, write `failed` to `result` and the time to `ended` with the same `next` rule as point 5. Go to point 7 with the output as the cause:
+2. **Worktree.** On Resume of a standalone command that has not started, repeat **Take before a command** before continuing here. Run `git fetch <base.remote> <base.branch>`. Then create a detached worktree at the merge SHA. No Git hook of the repository runs. When the path exists from an earlier try of this deploy, use it. On failure, write `failed` to `result` and the time to `ended` with the same `next` rule as point 5. Go to point 7 with the output as the cause:
 
    ```bash
    git -C "<main checkout>" -c core.hooksPath=/dev/null worktree add --detach "<deploy worktree>" <merge_sha>

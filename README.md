@@ -78,6 +78,8 @@ In a Claude Desktop chat, `sub_session.runner: desktop` makes each sub session a
 
 **A run with `--no-deploy` runs no `deploy.command`.** It merges each approved pull request and deploys nothing, and the first line of the preflight message says so. Preflight and the merge gate skip `deploy.version_command`. A Resume with only CI left skips it too. For a deploy already in progress or a failed deploy that still holds the merge lock, see [Deploy by command](skills/ship-features/deploy.md#deploy-by-command). The final report names each merge and the tip of the base, and says whether that tip is ready to deploy. When the report says that the tip is ready to deploy, run `deploy.command` in a checkout of that tip. The choice holds for that run, also after a Resume. `--run <run id> --deploy` turns the deploy on again for each later merge, and deploys no merge that the run finished without a deploy. The flag stops a call whose config has `deploy.workflow`, because GitHub starts that workflow after each merge. It also stops a call with `--hammer`.
 
+**Merge an existing pull request with `--merge-pr <number>`.** The skill reviews one pull request, then uses the shared merge lock and deploy steps. Use `--no-review` if you already reviewed its head. See [Merge one pull request](skills/ship-features/merge-pr.md).
+
 **The plugin deletes no branch.** Turn on "Automatically delete head branches" in the settings of the repository on GitHub, so GitHub deletes the branch of each merged pull request. Preflight says whether the setting is on.
 
 ## What a run sends to a model provider
