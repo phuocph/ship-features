@@ -23,3 +23,8 @@ if printf '%s\n' "$step" | grep -q 'merge_off'; then fail "step 6 of SKILL.md na
 gate=$(sed -n '/^## Merge gate$/,/^## Rebase$/p' "$root/skills/ship-features/deploy.md")
 off=$(printf '%s\n' "$gate" | grep -c 'point 3 finds no item, park the slice with .merge_off.')
 [ "$off" -eq 1 ] || fail "the merge gate of deploy.md parks with merge_off in $off places, 1 expected after point 3"
+resume=$(sed -n '/^10\. \*\*Merge\.\*\*/p' "$skill")
+printf '%s\n' "$resume" | grep -q 'With .no_merge. false, a pre-merge lock wait follows' ||
+  fail "Resume with --no-merge still waits for a saved pre-merge lock"
+printf '%s\n' "$resume" | grep -q 'In the other cases, run the .*merge gate.* from its start .*a pre-merge lock wait' ||
+  fail "Resume with --no-merge does not return a saved pre-merge wait to the start of the gate"
