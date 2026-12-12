@@ -12,7 +12,7 @@ The run starts `gh pr merge` and, with hammer on, `gh run rerun`. It dispatches 
 
 ## Deploy state
 
-With `ci.workflow`, read its base pushes with the first command. With `deploy.workflow`, read its runs with the second command. With both keys, also read the CI pushes without `--branch` for [Workflow deploy source](#workflow-deploy-source). Combine the CI lists by `databaseId`. Use the base push read when both lists have the same run.
+With `ci.workflow`, read its base pushes with the first command. With `deploy.workflow`, read its runs with the second command. With both keys, also read the CI runs without `--branch` and `--event` for [Workflow deploy source](#workflow-deploy-source). Combine the CI lists by `databaseId`. Use the base push read when both lists have the same run.
 
 ```bash
 gh run list --workflow "<ci.workflow>" --branch <base.branch> --event push --limit 100 --json databaseId,event,headBranch,headSha,status,conclusion,attempt,startedAt,updatedAt,url,workflowName
@@ -24,17 +24,17 @@ A run starts at `startedAt` and a completed run ends at `updatedAt`.
 - **Order.** Read the CI list first, then the deploy list. A CI push on the base that is not completed at the first read makes the gate wait. The seconds between the end of a CI run and the deploy run that GitHub creates for it are a limit of [SKILL.md](SKILL.md#limits).
 - **One read.** The second command reads all states of the deploy runs in one call, so a run that changes its status between two reads is never lost. An empty list from the second command that exits 0 means that no deploy run exists. Then no deploy is active, and no deploy failed. A command that exits non-zero is a failed read.
 - **An active deploy** is a run of the deploy list whose `status` is not `completed`, on any branch.
-- **Deploy runs** are completed, non-skipped runs whose [source](#workflow-deploy-source) names `base.branch`. A run with a `source.ci_conclusion` other than `null` or `success` gives no deploy evidence. The child can report `success` when its deploy job is skipped. Include an unknown source as a possible deploy of the base until a newer known deploy of the base settles production.
+- **Deploy runs** are completed, non-skipped runs whose [source](#workflow-deploy-source) names `base.branch`. A known CI source gives deploy evidence only for a successful `push`. Its child can report `success` when the deploy job is skipped. Include an unknown source as a possible deploy of the base until a newer known deploy of the base settles production.
 - **The newest deploy run** is the possible deploy of the base with the latest `updatedAt`. A rerun keeps its id and gets a new `attempt` and end time. Run this filter on the deploy list with its `source` fields filled. `null` means that the base has no deploy run. A run with `source: null` is a failed read. Name the deploy and keep any held lock.
 
   ```bash
-  jq --arg base "<base.branch>" '[.[] | select(.status == "completed" and .conclusion != "skipped" and (.source.ci_conclusion == null or .source.ci_conclusion == "success") and (.source == null or .source.branch == $base))] | max_by(.updatedAt)' <deploy list>
+  jq --arg base "<base.branch>" '[.[] | select(.status == "completed" and .conclusion != "skipped" and (.source.ci_event == null or .source.ci_event == "push") and (.source.ci_conclusion == null or .source.ci_conclusion == "success") and (.source == null or .source.branch == $base))] | max_by(.updatedAt)' <deploy list>
   ```
 - **Production is current** when the newest deploy passed for the tip of the base and no active deploy exists. The first line of the **Base** point of the [merge gate](#merge-gate) reads the tip.
 - **The production commit** is the source SHA of the newest successful deploy of the base. Use this filter on the deploy list with its `source` fields filled. `none` means that no deploy run passed. `unverified` gives no production proof.
 
   ```bash
-  jq -r --arg base "<base.branch>" '[.[] | select(.status == "completed" and .conclusion == "success" and (.source.ci_conclusion == null or .source.ci_conclusion == "success") and (.source == null or .source.branch == $base))] | max_by(.updatedAt) | if . == null then "none" elif .source == null then "unverified" else .source.sha end' <deploy list>
+  jq -r --arg base "<base.branch>" '[.[] | select(.status == "completed" and .conclusion == "success" and (.source.ci_event == null or .source.ci_event == "push") and (.source.ci_conclusion == null or .source.ci_conclusion == "success") and (.source == null or .source.branch == $base))] | max_by(.updatedAt) | if . == null then "none" elif .source == null then "unverified" else .source.sha end' <deploy list>
   ```
 
   When no deploy run passed, there is no production commit.
@@ -46,7 +46,7 @@ With `deploy.command`, read the production commit as [Production by command](#pr
 
 ### Workflow deploy source
 
-A direct deploy uses the branch and SHA of its run. A `workflow_run` deploy has the repository's default branch and its SHA in those fields. Use the triggering CI push for its source. [GitHub workflow events](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#workflow_run)
+A direct deploy uses the branch and SHA of its run. A `workflow_run` deploy has the repository's default branch and its SHA in those fields. Use the triggering CI attempt for its source. [GitHub workflow events](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#workflow_run)
 
 Use the deploy's `createdAt` to match the CI completion. A queue can delay `startedAt`, and a deploy rerun keeps the original creation time. The run list gives no triggering run id. [Workflow runs API](https://docs.github.com/en/rest/actions/workflow-runs#list-workflow-runs-for-a-workflow)
 
@@ -54,45 +54,46 @@ Read the deploy workflow's `on.workflow_run` at the deploy run's `headSha`. Its 
 
 If the trigger is limited to `completed` for only the configured `ci.workflow`, add `eligibleBranches` to that deploy run. List the branches in the CI results that the trigger's branch filters admit. With no branch filter, include all CI branches. Leave `eligibleBranches` absent if the trigger or its sole CI workflow cannot be confirmed.
 
-Process `workflow_run` children in creation order. Account for a CI push attempt when exactly one eligible, unused attempt can explain a child. Its completion must be at or before the child's creation and within `deploy.start_limit_minutes`. An older unused attempt can still compete with a fresh attempt. An unknown child or a tie in creation time accounts for no attempt. A CI completion that could explain an earlier unknown child gives no proof for a later child. A failed CI attempt can have a child too. Keep its conclusion and account for it by the same rule.
-
-When the deploy list reaches its limit of 100, start the history one `deploy.start_limit_minutes` window before the oldest returned `workflow_run` child. Earlier CI may belong to deployments outside the returned page.
+Process `workflow_run` children in creation order. For each child, count only eligible attempts that completed at or before creation and within `deploy.start_limit_minutes`. Remove an attempt after it has matched a child. When a child is unknown or multiple children share a creation time, mark the live attempts that could belong to them. A marked attempt can still compete inside a later child's window, and gives no proof on its own. Expire old attempts before each count. A unique match records the CI event and conclusion. [Deploy state](#deploy-state) says which sources give production evidence.
 
 Add `source` to each run of the deploy list. Keep its deploy status and times. Use `[]` for `<CI list JSON>` when there is no `ci.workflow`.
 
 ```bash
 jq --argjson ci "<CI list JSON>" --argjson limit "<deploy start limit minutes>" '
-  def source($ci_id; $ci_conclusion):
+  def source($ci_id; $ci_event; $ci_conclusion):
     if (.headBranch | type == "string" and length > 0) and (.headSha | type == "string" and test("^[0-9a-f]{40}$"))
-    then {branch: .headBranch, sha: .headSha, ci_id: $ci_id, ci_conclusion: $ci_conclusion}
+    then {branch: .headBranch, sha: .headSha, ci_id: $ci_id, ci_event: $ci_event, ci_conclusion: $ci_conclusion}
     else null end;
   def attempt_key: [.databaseId, (.attempt // 1)];
+  def eligible($branch):
+    if (.eligibleBranches | type) == "array" then (.eligibleBranches | index($branch)) != null
+    else true end;
   ($limit * 60) as $seconds
   | ([.[] | select(.event == "workflow_run")] | group_by(.createdAt)) as $children
-  | (if length >= 100 and ($children | length) > 0
-     then ($children[0][0].createdAt | fromdateiso8601) - $seconds else null end) as $floor
   | (reduce $children[] as $group (
-      {sources: {}, lastUnknown: null, unused: [$ci[] | select(.event == "push" and .status == "completed")
-        | . + {ended: (.updatedAt | fromdateiso8601)} | select($floor == null or .ended >= $floor)]};
+      {sources: {}, unused: [$ci[] | select(.status == "completed") | . + {ended: (.updatedAt | fromdateiso8601)}]};
       $group[0] as $child
       | ($child.createdAt | fromdateiso8601) as $created
-      | (if ($group | length) == 1 and ($child.eligibleBranches | type) == "array" then
-           [.unused[] | .headBranch as $branch
-            | select(.ended <= $created and ($child.eligibleBranches | index($branch)) != null)]
-         else [] end) as $candidates
+      | .unused |= map(select(.ended >= $created - $seconds))
+      | [.unused[] | .headBranch as $branch
+         | select(.ended <= $created and any($group[]; eligible($branch)))] as $candidates
       | $candidates[0] as $ci_run
-      | (if ($candidates | length) == 1 and ($created - $ci_run.ended) <= $seconds
-             and (.lastUnknown == null or $ci_run.ended > .lastUnknown)
+      | (if ($group | length) == 1 and ($child.eligibleBranches | type) == "array"
+             and ($candidates | length) == 1 and $ci_run.possibly_used != true
+             and ($ci_run.event | type == "string" and length > 0)
              and ($ci_run.conclusion | type == "string" and length > 0)
-         then $ci_run | source(.databaseId; .conclusion) else null end) as $source
-      | if $source == null then .lastUnknown = $created else
+         then $ci_run | source(.databaseId; .event; .conclusion) else null end) as $source
+      | if $source == null then
+          ($candidates | map(attempt_key)) as $possible
+          | .unused |= map(attempt_key as $key | if any($possible[]; . == $key) then .possibly_used = true else . end)
+        else
           ($ci_run | attempt_key) as $used
           | .sources[($child.databaseId | tostring)] = $source
           | .unused |= map(select(attempt_key != $used))
         end
     ) | .sources) as $sources
   | map(.source = (if .event == "workflow_run" then $sources[(.databaseId | tostring)]
-                 elif .event != null then source(null; null)
+                 elif .event != null then source(null; null; null)
                  else null end))
 ' <deploy list>
 ```
@@ -224,7 +225,7 @@ Run this procedure for each merged pull request of a slice, also for a merge by 
 
 **The `ci.workflow` run of the merge** is the push run of `gh run list --workflow "<ci.workflow>" --branch <base.branch> --commit <merge_sha> --event push`.
 
-**The deploy of the merge** with `ci.workflow` comes from [Deploy state](#deploy-state). Use a run whose `source` names `base.branch` and `merge_sha`. For `workflow_run`, its `source.ci_id` must also equal the CI run id of the merge. A completed run must also meet the **Deploy runs** rule of [Deploy state](#deploy-state). When more than one deploy matches, use the latest `updatedAt`. When no deploy run starts within `deploy.start_limit_minutes`, the deploy failed with the kind `not_started`. If a deploy appeared in that window and its source is still unknown at the limit, write a `pause` with `github_unreadable` instead. Name that run in the report and keep any held lock.
+**The deploy of the merge** with `ci.workflow` comes from [Deploy state](#deploy-state). Use a run whose `source` names `base.branch` and `merge_sha`. For `workflow_run`, `source.ci_event` must be `push` and `source.ci_id` must match the CI run id of the merge. A completed run must also meet the **Deploy runs** rule of [Deploy state](#deploy-state). When more than one deploy matches, use the latest `updatedAt`. When no deploy run starts within `deploy.start_limit_minutes`, the deploy failed with the kind `not_started`. If a deploy appeared in that window and its source is still unknown at the limit, write a `pause` with `github_unreadable` instead. Name that run in the report and keep any held lock.
 
 **The deploy of the merge without `ci.workflow`** is the run of `deploy.workflow` for the merge SHA. A rerun or a dispatch gives the merge SHA more than one run, and the run with the latest `updatedAt` counts. Read the runs with the first line, and get the state of the deploy from its output with the filter of the second line:
 
