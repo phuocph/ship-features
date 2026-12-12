@@ -35,3 +35,9 @@ route 0 true false "$(record "$a" 1765011600 '"time_limit"')" "an unlocked recor
 route 8 true true "$(record "$a" 1765011600 '"failed"')" "a held failed deploy still needs Repair with no_deploy true"
 route 8 true true "$(record "$a" 1765011600 '"time_limit"')" "a held timed-out deploy still needs Repair with no_deploy true"
 route 8 false false "$(record "$a" 1765011600 '"failed"')" "a failed record after a Resume with --deploy"
+
+waits=$(sed -n '/^2\. \*\*Waits\.\*\*/,/^3\. \*\*Finish\.\*\*/p' "$root/skills/ship-features/deploy.md")
+before_ci=$(printf '%s\n' "$waits" | sed '/^   - A Resume whose .*records terminal CI repair/,$d')
+[ "$before_ci" != "$waits" ] || fail "After the merge has no CI wait fallback"
+printf '%s\n' "$before_ci" | grep -q 'For each other record in .deploys. for this .merge_sha., use the same route filter before reading CI again\.' ||
+  fail "After the merge reads CI before resuming a recorded local deploy that is pending or passed"

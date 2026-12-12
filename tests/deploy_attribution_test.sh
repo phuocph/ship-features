@@ -4,23 +4,22 @@ root=$(cd "$(dirname "$0")/.." && pwd)
 doc="$root/skills/ship-features/deploy.md"
 fail() { echo "  deploy_attribution_test: $*" >&2; exit 1; }
 
-newest=$(sed -n "s/^ *jq --arg base \"<base.branch>\" '\(.*\)' <deploy list>\$/\1/p" "$doc")
-production=$(sed -n "s/^ *jq -r --arg base \"<base.branch>\" '\(.*\)' <deploy list>\$/\1/p" "$doc")
+production=$(sed -n "/^jq --arg base \"<base.branch>\" --argjson deployment \"<current deployment JSON>\" '\$/,/^' <production deploy list>\$/p" "$doc" | sed '1d;$d')
 source=$(sed -n "/^jq --argjson ci \"<CI list JSON>\" --argjson limit \"<deploy start limit minutes>\" --argjson preceding \"<preceding deploys JSON>\" '\$/,/^' <deploy list>\$/p" "$doc" | sed '1d;$d')
-if [ -z "$newest" ] || [ -z "$production" ] || [ -z "$source" ]; then
+if [ -z "$production" ] || [ -z "$source" ]; then
   fail "deploy.md is missing an attribution or production filter"
 fi
 
 check() {
-  got=$(printf '[%s]' "$3" | jq -c --arg base main --argjson ci "[$2]" --argjson limit 5 --argjson preceding '[]' \
-    "($source) as \$runs | (\$runs | ($newest)) as \$latest | [(\$runs | ($production)), \$latest.databaseId, \$latest.production_sha]") ||
+  got=$(printf '[%s]' "$3" | jq -c --arg base main --argjson ci "[$2]" --argjson limit 5 --argjson preceding '[]' --argjson deployment '{}' \
+    "($source) | ($production) | [(.sha // .result), .run.databaseId, .sha]") ||
     fail "the filters failed on $4"
   [ "$got" = "$1" ] || fail "$4 gives $got, $1 expected"
 }
 
 sha=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
 other_sha=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
-verified=$(jq -cn --arg sha "$sha" '{databaseId: 21, event: "workflow_dispatch", headBranch: "main", headSha: $sha, status: "completed", conclusion: "success", updatedAt: "2026-12-01T10:00:00Z", production_sha: $sha}')
+verified=$(jq -cn --arg sha "$sha" '{databaseId: 21, event: "workflow_dispatch", headBranch: "main", headSha: $sha, status: "completed", conclusion: "success", updatedAt: "2026-12-01T10:00:00Z", production_sha: $sha, production_at: ("2026-12-01T10:00:00Z" | fromdateiso8601)}')
 child=$(jq -cn --arg sha "$other_sha" '{databaseId: 22, event: "workflow_run", headBranch: "main", headSha: $sha, status: "completed", conclusion: "success", createdAt: "2026-12-01T10:02:00Z", updatedAt: "2026-12-01T10:03:00Z", eligibleWorkflows: [7], eligibleBranches: ["main", "feature/one", "feature/two"]}')
 first=$(jq -cn --arg sha "$other_sha" '{databaseId: 23, attempt: 1, workflowDatabaseId: 7, configured: true, event: "push", headBranch: "feature/one", headSha: $sha, status: "completed", conclusion: "success", updatedAt: "2026-12-01T10:01:00Z"}')
 second=$(printf '%s' "$first" | jq -c '.databaseId = 24 | .headBranch = "feature/two"')

@@ -6,6 +6,8 @@ lock="$root/skills/ship-features/scripts/merge-lock.sh"
 tmp=$(cd "$(mktemp -d)" && pwd -P)
 trap 'rm -rf "$tmp"' EXIT
 fail() { echo "  merge_lock_test: $*" >&2; exit 1; }
+take_filter=$(sed -n "/^jq -c --arg run_id .* --argjson pr .* '\$/,/^' <fresh lock status>\$/p" "$root/skills/ship-features/deploy.md" | sed '1d;$d')
+[ -n "$take_filter" ] || fail "deploy.md has no filter for replaying a take"
 
 repo="$tmp/main checkout"
 left="$tmp/left checkout"
@@ -48,6 +50,16 @@ check() {
 field() {
   value=$(jq -r "$1" "$out") || fail "read $1: $(cat "$out")"
   [ "$value" = "$2" ] || fail "$1 is '$value', wanted '$2': $(cat "$out")"
+}
+
+take_route() {
+  decision=$(jq -c --arg run_id "$2" --arg ledger "$3" --arg slice "$4" --argjson pr "$5" "$take_filter" "$out") ||
+    fail "classify the fresh lock status after acquire changed"
+  outcome=$(printf '%s\n' "$decision" | jq -r '.result') || fail "read the take decision"
+  [ "$outcome" = "$1" ] || fail "replayed acquire routes to $outcome, expected $1"
+  if [ "$1" = owned ]; then
+    [ "$(printf '%s\n' "$decision" | jq -r '.oid')" = "$held_oid" ] || fail "replayed acquire did not recover the held OID"
+  fi
 }
 
 now=$(date -u +%Y-%m-%dT%H:%M:%SZ)
@@ -136,15 +148,22 @@ field .oid "$held_oid"
 field .health ended
 
 write_ledger "$winner_ledger" "$winner_run" '"resumed-session"' "$now" null
+check 0 changed acquire "$winner" "$winner_ledger" "$winner_slice" "$winner_pr" ''
 check 0 held status "$winner" 20
 field .oid "$held_oid"
 field .health active
+take_route owned "$winner_run" "$winner_ledger" "$winner_slice" "$winner_pr"
+take_route wait "$right_run" "$winner_ledger" "$winner_slice" "$winner_pr"
+take_route wait "$winner_run" "$loser_ledger" "$winner_slice" "$winner_pr"
+take_route wait "$winner_run" "$winner_ledger" "$loser_slice" "$winner_pr"
+take_route wait "$winner_run" "$winner_ledger" "$winner_slice" "$loser_pr"
 check 0 released release "$winner" "$winner_ledger" "$winner_slice" "$winner_pr" "$held_oid"
 check 0 free status "$loser" 20
 free_oid=$(jq -er '.oid | select(length > 0)' "$out") || fail "release did not record a free generation"
 check 0 changed acquire "$loser" "$loser_ledger" "$loser_slice" "$loser_pr" ''
 check 0 free status "$loser" 20
 field .oid "$free_oid"
+take_route restart "$winner_run" "$winner_ledger" "$winner_slice" "$winner_pr"
 
 mkdir "$tmp/bin" || fail "create test clock directory"
 cat > "$tmp/bin/date" <<'EOF' || fail "write the test clock"

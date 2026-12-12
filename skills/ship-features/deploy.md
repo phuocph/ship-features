@@ -25,22 +25,42 @@ A run starts at `startedAt` and a completed run ends at `updatedAt`.
 - **One read.** The second command reads all states of the deploy runs in one call, so a run that changes its status between two reads is never lost. An empty list from the second command that exits 0 means that no deploy run exists. Then no deploy is active, and no deploy failed. A command that exits non-zero is a failed read.
 - **An active deploy** is a run of the deploy list whose `status` is not `completed`, on any branch.
 - **Deploy runs** are completed, non-skipped runs. A source for a deploy of the base names `base.branch`. A CI source for a deploy of the base must also be a successful `push` of the configured `ci.workflow`. Use the known `source` when there is one. With an ambiguous [source](#workflow-deploy-source), include the run when any `possible_sources` can deploy the base. With `possible_sources` null, include the run because its source history is incomplete.
-- **The newest deploy run** is the possible deploy of the base with the latest `updatedAt`. A rerun keeps its id and gets a new `attempt` and end time. Run this filter on the deploy list with source and production evidence filled. `null` means that the base has no deploy run. A run with `source: null` is a failed read. A run with `success` and no matching `production_sha` is also a failed read. Name the deploy and keep any held lock.
-
-  ```bash
-  jq --arg base "<base.branch>" 'def base_source: . == null or (.branch == $base and .ci_configured != false and (.ci_event == null or .ci_event == "push") and (.ci_conclusion == null or .ci_conclusion == "success")); def possible_base: if .source != null then .source | base_source else any((.possible_sources // [null])[]; base_source) end; [.[] | select(.status == "completed" and .conclusion != "skipped" and possible_base)] | max_by(.updatedAt) | if . != null and (.conclusion != "success" or .source == null or .production_sha != .source.sha) then .production_sha = null else . end' <deploy list>
-  ```
-- **Production is current** when `production_sha` of the newest deploy equals the tip of the base and no active deploy exists. The first line of the **Base** point of the [merge gate](#merge-gate) reads the tip.
-- **The production commit** is the verified SHA of the newest successful deploy of the base. Use this filter on the deploy list with source and production evidence filled. `none` means that no deploy run passed. `unverified` gives no production proof.
-
-  ```bash
-  jq -r --arg base "<base.branch>" 'def base_source: . == null or (.branch == $base and .ci_configured != false and (.ci_event == null or .ci_event == "push") and (.ci_conclusion == null or .ci_conclusion == "success")); def possible_base: if .source != null then .source | base_source else any((.possible_sources // [null])[]; base_source) end; [.[] | select(.status == "completed" and .conclusion == "success" and possible_base)] | max_by(.updatedAt) | if . == null then "none" elif .source == null or .production_sha == null or .production_sha != .source.sha then "unverified" else .production_sha end' <deploy list>
-  ```
-
-  When no deploy run passed, there is no production commit.
+- **The production commit** comes from [the current deployment record](#current-deployment-record) when it is authoritative. Otherwise use the latest possible production action of the base. Order the actions by the time the publish step or job ended. When the action time is unknown, use the run's `updatedAt` as an upper bound. Read [job evidence](#workflow-production-proof) for each possible run whose bound can still affect the result. Once the remaining bounds are older than the latest action, stop reading jobs.
+- **Production is current** when the verified production SHA equals the tip of the base and no active deploy exists. The first line of the **Base** point of the [merge gate](#merge-gate) reads the tip.
 - **A run that is not completed.** While an active deploy exists, or a push run of `ci.workflow` on the base has a `status` other than `completed`, wait for it with the limits of [After the merge](#after-the-merge), then read again. This holds for `queued`, `pending`, `waiting`, `requested`, `in_progress` and each status that this file does not name. GitHub shows a run that a `concurrency` group holds as `pending`. A user merge can start these runs.
 
-**Deploy check of preflight and Resume.** The check guards a merge, so it runs only with `no_merge` and `no_deploy` both false. Read the [merge lock](#merge-lock) before this check and again before acting on a failed check. When another run holds the lock, defer the check to the merge gate. Continue the run so its slices can build and review. When the free lock value changed during a failed check, read again before deciding. With `deploy.workflow`, read the deploy state. When the newest deploy run failed and the run has no `--hammer`, stop and name that run. With `--hammer`, name it in the message of preflight point 6 and continue.
+Use the filter for the production commit and the deploy check. Pass `{}` if there is no authoritative record. `verified` gives the production `sha`. `failed` names the latest failed deploy in `run`. `none` means no deploy was found. On `unverified`, stop as **GitHub reads** says. Name the possible deploy or deployment record and keep any held lock.
+
+```bash
+jq --arg base "<base.branch>" --argjson deployment "<current deployment JSON>" '
+  def base_source:
+    . == null or (.branch == $base and .ci_configured != false
+                and (.ci_event == null or .ci_event == "push")
+                and (.ci_conclusion == null or .ci_conclusion == "success"));
+  def possible_base:
+    if .source != null then .source | base_source else any((.possible_sources // [null])[]; base_source) end;
+  def result($status; $sha; $run): {result: $status, sha: $sha, run: $run};
+  def outcome:
+    if .source == null then result("unverified"; null; .)
+    elif .production_at != null and .production_sha != null and .production_sha == .source.sha
+    then result("verified"; .production_sha; .)
+    elif .production_failed or .conclusion != "success" then result("failed"; null; .)
+    else result("unverified"; null; .) end;
+  if $deployment.reported_by_deploy == true then
+    if $deployment.state == "success" and ($deployment.sha | type == "string" and test("^[0-9a-f]{40}$"))
+    then result("verified"; $deployment.sha; null) else result("unverified"; null; null) end
+  else
+    [.[] | select(.status == "completed" and .conclusion != "skipped" and possible_base)]
+    | group_by(.production_at // (.updatedAt | fromdateiso8601)) | last // []
+    | map(outcome)
+    | if length == 0 then result("none"; null; null)
+      elif (map([.result, .sha]) | unique | length) == 1 then first
+      else result("unverified"; null; .[0].run) end
+  end
+' <production deploy list>
+```
+
+**Deploy check of preflight and Resume.** The check guards a merge, so it runs only with `no_merge` and `no_deploy` both false. Read the [merge lock](#merge-lock) before this check and again before acting on a failed check. When another run holds the lock, defer the check to the merge gate. Continue the run so its slices can build and review. When the free lock value changed during a failed check, read again before deciding. With `deploy.workflow`, read the deploy state. On `failed` without `--hammer`, stop and name the deploy run. With `--hammer`, name it in the message of preflight point 6 and continue.
 
 With `deploy.command`, read the production commit as [Production by command](#production-by-command) says. `current` passes. With `behind` and without `--hammer`, the run merges nothing onto a production that is behind. Stop, and name the production commit and the tip. With `--hammer`, name both in the message of preflight point 6 and continue.
 
@@ -61,7 +81,7 @@ gh api --hostname <host> "repos/<repo>/actions/runs/<run id>/attempts/<attempt>"
   --jq '{databaseId: .id, attempt: .run_attempt, workflowDatabaseId: .workflow_id, event, headBranch: .head_branch, headSha: .head_sha, status, conclusion, updatedAt: .updated_at}'
 ```
 
-Start with the newest deploy by `updatedAt` for a production read, or with the deploy of the merge for a post-merge wait. The candidates are eligible attempts with a completion inside the `deploy.start_limit_minutes` before the child's creation. A candidate can belong to an earlier automatic child created on or after that completion. Read those earlier children and their candidate windows in the same way.
+Start with each deploy whose time can affect the production read, or with the deploy of the merge for a post-merge wait. The candidates are eligible attempts with a completion inside the `deploy.start_limit_minutes` before the child's creation. A candidate can belong to an earlier automatic child created on or after that completion. Read those earlier children and their candidate windows in the same way.
 
 Read another page of the workflow-runs API when the oldest row on the deploy page was created at or after the earliest candidate completion. Include children created in the same second. Continue until the page reaches before the earliest relevant completion or there are no more rows. Read more CI history when a candidate window needs it. Leave a source unknown when a needed read fails. An older child read for context alone does not enter the production results. If the newest run is a known non-deploy, move to the next newest one.
 
@@ -146,12 +166,18 @@ jq --argjson ci "<CI list JSON>" --argjson limit "<deploy start limit minutes>" 
 ' <deploy list>
 ```
 
+### Current deployment record
+
+Read this before job evidence. Identify the production environment from the workflow or the deployment's `production_environment` flag. Read the environment across SHAs to find its current record. Set `deployment` to the record's `sha` and latest `state`. Set its `reported_by_deploy` to true when the actual release action reported that status. The record can come from a repair or rollback outside the workflow. Use its SHA independently of the workflow runs. An environment status that reports the enclosing job's result needs job proof. A failed read of the current record gives no proof. An empty deployment list means there is no record. [Deployments API](https://docs.github.com/en/rest/deployments/deployments#list-deployments), [Deployment statuses API](https://docs.github.com/en/rest/deployments/statuses#list-deployment-statuses), [GitHub environments](https://docs.github.com/en/actions/how-tos/deploy/configure-and-manage-deployments/manage-environments#how-environments-relate-to-deployments)
+
+```bash
+gh api --hostname <host> "repos/<repo>/deployments?environment=<production environment>&per_page=100"
+gh api --hostname <host> "repos/<repo>/deployments/<deployment id>/statuses"
+```
+
 ### Workflow production proof
 
-For the newest possible production run with a known source and a green workflow, fill `production_sha` with the SHA that reached production. Read the workflow file at the deploy run's `headSha` as in [Workflow deploy source](#workflow-deploy-source).
-
-- **Deployment record.** Identify the production environment from the workflow or the deployment's `production_environment` flag. Read the environment across SHAs to find its current record. Set `deployment` to the record's `sha` and latest `state`. Set its `reported_by_deploy` to true when the actual release action reported that status. Use that authoritative record even if it shows a rollback or has yet to succeed. Use job proof only when there is no authoritative current record. An environment status that reports the enclosing job's result needs job proof. A failed read of the current record gives no proof. [Deployments API](https://docs.github.com/en/rest/deployments/deployments#list-deployments), [Deployment statuses API](https://docs.github.com/en/rest/deployments/statuses#list-deployment-statuses), [GitHub environments](https://docs.github.com/en/actions/how-tos/deploy/configure-and-manage-deployments/manage-environments#how-environments-relate-to-deployments)
-- **Job.** Trace the action that ships to production and the code or artifact it ships. For example, a deploy of the checked-out code can use a checkout pinned to the triggering CI's `head_sha`. For a direct push, the default checkout can use the push SHA. Set `job` and `step` to the names shown in the job results. Set `sha` to the SHA that the latest execution actually ships. Set `step` to an empty string only when success of the whole job proves it shipped that SHA. A step that can report success after ignoring a deploy error gives no proof.
+Use job evidence only when there is no authoritative current record. Read the workflow file at the deploy run's `headSha` as in [Workflow deploy source](#workflow-deploy-source). Trace the action that ships to production and the code or artifact it ships. For example, a deploy of the checked-out code can use a checkout pinned to the triggering CI's `head_sha`. For a direct push, the default checkout can use the push SHA. Set `job` and `step` to the names shown in the job results. Set `sha` to the SHA that the latest execution actually ships. Set `step` to an empty string only when success of the whole job proves it shipped that SHA. A step that can report success after ignoring a deploy error gives no proof.
 
 To read job evidence, pass the production job name in the shell variable `job`. Start at the deploy run's latest `attempt` and go back within that run. An omitted or wholly skipped job lets the search continue. Stop at the first attempt with an execution of the production job, even when it failed or its deployment step was skipped. A failed read stops the search. [GitHub jobs API](https://docs.github.com/en/rest/actions/workflow-jobs#list-jobs-for-a-workflow-run-attempt), [GitHub job reruns](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/re-run-workflows-and-jobs)
 
@@ -167,32 +193,30 @@ done
 printf '%s\n' "$jobs"
 ```
 
-To find the deployment record, use these reads.
-
-```bash
-gh api --hostname <host> "repos/<repo>/deployments?environment=<production environment>&per_page=100"
-gh api --hostname <host> "repos/<repo>/deployments/<deployment id>/statuses"
-```
-
-Pass the established evidence to this filter. Use `{}` for missing evidence and `[]` when no job read supplies evidence. A `null` result for `production_sha` means production is unverified.
+Pass the established job evidence to this filter. Use `{}` for missing evidence and `[]` when no job read supplies evidence. The filter uses the release action's end time even if the workflow failed at another job. A failed action gives an end time without a production SHA.
 
 ```bash
 jq --argjson jobs "<attempt jobs JSON>" --argjson evidence "<production evidence JSON>" '
   def succeeded: .status == "completed" and .conclusion == "success";
-  def shipped:
-    [$jobs[] | select(.name == $evidence.job)] as $matches
-    | ($matches | length) == 1 and ($matches[0] | succeeded)
-      and ($evidence.step == "" or
-           ([$matches[0].steps[]? | select(.name == $evidence.step)] | length == 1 and (.[0] | succeeded)));
-  .source.sha as $sha
-  | .production_sha = (
-      if ($sha | type) == "string" and ($sha | test("^[0-9a-f]{40}$")) and
-         (if $evidence.deployment.reported_by_deploy == true
-          then $evidence.deployment.sha == $sha and $evidence.deployment.state == "success"
-          else $evidence.sha == $sha and ($evidence.job | type == "string" and length > 0)
-               and ($evidence.step | type) == "string" and shipped
-          end)
-      then $sha else null end)
+  def only: if length == 1 then .[0] else null end;
+  def end_time:
+    ( .completed_at | strings
+      | capture("^(?<second>[0-9T:-]{19})(?<fraction>\\.[0-9]+)?(?<zone>Z|[+-][0-9]{2}:[0-9]{2})$")
+      | ((.second + "Z") | fromdateiso8601) + (("0" + (.fraction // "")) | tonumber)
+        - (.zone | if . == "Z" then 0 else
+             ((.[1:3] | tonumber) * 3600 + (.[4:6] | tonumber) * 60) *
+             (if startswith("-") then -1 else 1 end) end)
+    ) // null;
+  ([$jobs[] | select(.name == $evidence.job)] | only) as $job
+  | (if $evidence.step == "" then $job else
+       [$job.steps[]? | select(.name == $evidence.step)] | only end) as $action
+  | .production_at = (($action | select(.conclusion != "skipped") | end_time) // null)
+  | .production_failed = ($action.status == "completed" and
+      ($action.conclusion | type == "string" and . != "" and . != "success" and . != "skipped"))
+  | .production_sha = (if .production_at != null and ($job | succeeded) and ($action | succeeded)
+                         and .source.sha == $evidence.sha
+                         and (.source.sha | type == "string" and test("^[0-9a-f]{40}$"))
+                       then .source.sha else null end)
 ' <deploy run>
 ```
 
@@ -238,7 +262,19 @@ GitHub gives the newest status of each context. The output is its state, or `mis
 
 Read the lock with `sh "<skill>/scripts/merge-lock.sh" status "<main checkout>" <limits.stall_minutes>`. See [Runs at the same time](ledger.md#runs-at-the-same-time) for its scope and owner. This pull request holds the lock when the owner matches its run, ledger, slice and number. Each other holder follows [Waiting for the merge lock](SKILL.md#waiting-for-the-merge-lock). An error from a lock command stops the run with `merge_lock_error` and the command output. Preflight stops with the error text.
 
-**Take.** Write the action to take the lock and the point that follows to `next`. For a post-merge take, keep `After the merge` in `next`. Call `sh "<skill>/scripts/merge-lock.sh" acquire "<main checkout>" "<run directory>/run.json" <slice> <number> "<free oid>"` with the `oid` from the free state you read before the checks. Keep the returned `oid` on `acquired`. On `changed`, read the lock again. Use the calling point's wait action if there is a holder. Restart the checks when free.
+**Take.** Write the action to take the lock, the observed free `oid` and the point that follows to `next`. For a post-merge take, keep `After the merge` in `next`. Call `sh "<skill>/scripts/merge-lock.sh" acquire "<main checkout>" "<run directory>/run.json" <slice> <number> "<free oid>"` with the `oid` from the free state you read before the checks. On `changed`, read the lock again with `status`. On [Resume](SKILL.md#resume) of a recorded take, start with the fresh `status` read. Use this filter on the successful read:
+
+```bash
+jq -c --arg run_id "<run id>" --arg ledger "<run directory>/run.json" --arg slice "<slice>" --argjson pr "<number>" '
+  if .result == "free" then {result: "restart"}
+  elif .result != "held" then error("invalid lock status")
+  elif (.owner | .run_id == $run_id and .ledger == $ledger and .slice == $slice and .pr == $pr)
+  then {result: "owned", oid}
+  else {result: "wait"} end
+' <fresh lock status>
+```
+
+On `acquired` or `owned`, keep the returned `oid` and write the continuation to `next` before doing it. Use the calling point's wait action on `wait`. Restart the checks on `restart`. [Resume](SKILL.md#resume) uses this decision when it replays a take, after it reconciles the pull request.
 
 **Release.** When this pull request holds the lock, write `Release merge lock <oid> then <full continuation>` to `next`. The continuation names the next step, including its park reason or message when applicable. Then call `sh "<skill>/scripts/merge-lock.sh" release "<main checkout>" "<run directory>/run.json" <slice> <number> "<oid>"`. After `released`, write the continuation to `next` before doing it. On `changed`, read the lock. A different `oid` means the old lock is gone and the run can continue. Leave that new lock alone. If the old `oid` remains, stop with `merge_lock_error`. [Resume](SKILL.md#resume) uses the same release step.
 
@@ -266,7 +302,8 @@ Each approved pull request runs the merge gate, always from its start. It runs a
    Exit 0 with `none` passes. `queue` parks the slice with `needs_user`, because a queue merges after this gate, so the run never puts a pull request into a queue. Each other result is a failed read.
 3. **User items.** The pull request has none of the items of the section `merge.user_items` of `rules.file` on the base branch. Check each item against `gh pr diff <number>` and the explanation of the last review. A "Scope" bullet that the approved plan gives to a later pull request is not a missing bullet. When an item applies, park the slice with `user_item`, name the item in `reason`, and leave the pull request open.
 4. **Deploy.** Read the [merge lock](#merge-lock). If another pull request holds it, write `Wait for merge lock for pull request <number>, then run the merge gate.` in `next`. Go to [Waiting for the merge lock](SKILL.md#waiting-for-the-merge-lock). If free, keep its `oid` for the take before **Base**. Then run these checks:
-   - With `ci.workflow`, read the CI push runs of the [deploy state](#deploy-state). Wait for each run that is not completed. With `deploy.workflow`, also read and wait for the deploy runs that are not completed. When the newest deploy run failed and hammer is off, write a `pause` with `deploy_failed`.
+   - With `ci.workflow`, read the CI push runs of [Deploy state](#deploy-state). Wait for each run that is not completed.
+   - With `deploy.workflow`, read the deploy runs and wait for active ones as [Deploy state](#deploy-state) says. Read the production result there. On `failed` with hammer off, write a `pause` with `deploy_failed`.
    - With `deploy.command`, when `deploys` has a record whose `result` is null, wait until that deploy ends, then run the merge gate again. Else read `no_deploy` of the ledger. With `no_deploy` false, read the production commit by [Production by command](#production-by-command). When it is `behind` and hammer is off, write a `pause` with `deploy_failed`. With `no_deploy` true, skip that read.
    - With hammer on and production not current, apply [Guard for migrations](#guard-for-migrations).
 
@@ -313,9 +350,11 @@ Run this procedure for each merged pull request of a slice, also for a merge by 
    - `OPEN`: if `autoMergeRequest` is not null, run `gh pr merge <number> --disable-auto`. Then release the lock and park the slice with `needs_user` and the state.
 2. **Waits.** Use the first case that applies.
    - If `failures` already records an accepted hammer failure for this merge SHA, slice and pull request, go to **Finish**. If `next` records the decision to accept a failed deploy by command with hammer, continue at point 7 of [Deploy by command](#deploy-by-command).
-   - A Resume whose `next` records terminal CI repair follows [Deploy repair](#deploy-repair). With `deploy.workflow`, follow the same section when `next` records a failed deploy's Repair.
    - A Resume whose `next` says a newer owned pull request must cover this merge follows **Older merge of the same run** in [Deploy by command](#deploy-by-command).
+   - A Resume whose `next` records a lock take follows **Take** in [Merge lock](#merge-lock).
    - For a failed deploy by command on Resume, use the route filter before entering Repair. Follow the result of [Deploy by command](#deploy-by-command), also when `next` records Repair.
+   - For each other record in `deploys` for this `merge_sha`, use the same route filter before reading CI again.
+   - A Resume whose `next` records terminal CI repair follows [Deploy repair](#deploy-repair). With `deploy.workflow`, follow the same section when `next` records a failed deploy's Repair.
    - With `ci.workflow` or `deploy.workflow`, wait for the runs of the merge as the rest of this section says. With `deploy.command`, run [Deploy by command](#deploy-by-command) after the `ci.workflow` run passes, or right away without `ci.workflow`.
 3. **Finish.** When the waits pass, when there is nothing to wait for, or when hammer mode records a failed deploy in `failures`, release the lock. The continuation is Finish the pull request in [step 6](SKILL.md#6-finish-the-pull-request). This also applies to a parked slice.
 
@@ -356,7 +395,7 @@ gh run view <workflow run id> --json status,conclusion,attempt,headSha,url
 
 Without `deploy.workflow`, only the first row applies, and a passed `ci.workflow` run ends the wait. Without `ci.workflow`, the first row does not apply.
 
-**Verify a workflow deploy.** When a green workflow belongs to a pull request that holds the lock, read [Production of a merge](#production-of-a-merge) again. Count the deploy as passed only when the proven production SHA equals `merge_sha`. When the read gives a different SHA or none, handle a failed deploy with the kind `failed` and include the production result in the cause. When the read fails or the newest success has no production proof, write a `pause` with `github_unreadable`. Name the run and the missing proof. Keep the recorded wait and lock, also with hammer on. A read-only workflow wait for a merge that has no lock uses the workflow result.
+**Verify a workflow deploy.** When a workflow deploy of a pull request that holds the lock completes, read [Production of a merge](#production-of-a-merge). Count the deploy as passed only when the verified production SHA equals `merge_sha`. When the read gives a different SHA or no SHA, handle a failed deploy and include the production result in the cause. Use the kind `failed` for a workflow that ended with success. On `unverified` or a failed read, write a `pause` with `github_unreadable`. Keep the recorded wait and lock, also with hammer on. A read-only workflow wait for a merge that has no lock uses the workflow result.
 
 **Hammer mode.** Read `hammer` of the ledger before each step of these waits, because a Resume can change it.
 
@@ -388,7 +427,7 @@ On `true`, write `After the merge: rerun <workflow run id> from attempt <observe
 
 ## Production of a merge
 
-Fetch the tip of the base. With `deploy.command`, read the production SHA by [Production by command](#production-by-command), with the fetched tip as `<tip>`. With `deploy.workflow`, wait for an active deploy of the base or of unknown source with the limits of [After the merge](#after-the-merge). Then read the newest deploy from [Deploy state](#deploy-state). A green newest run gives a production SHA only with [Workflow production proof](#workflow-production-proof). An unverified deploy is a failed read. A valid production SHA is on the base. Check ancestry with `git -C "<main checkout>" merge-base --is-ancestor "<ancestor sha>" "<descendant sha>"`. Exit 0 proves ancestry. Exit 1 means there is no ancestry. A failure to fetch or read gives no proof.
+Fetch the tip of the base. With `deploy.command`, read the production SHA by [Production by command](#production-by-command), with the fetched tip as `<tip>`. With `deploy.workflow`, wait for an active deploy of the base or of unknown source with the limits of [After the merge](#after-the-merge). Then read the production result in [Deploy state](#deploy-state). On `verified`, use its `sha`. On `failed` or `none`, there is no verified production SHA. On `unverified`, treat it as a failed read. A valid production SHA is on the base. Check ancestry with `git -C "<main checkout>" merge-base --is-ancestor "<ancestor sha>" "<descendant sha>"`. Exit 0 proves ancestry. Exit 1 means there is no ancestry. A failure to fetch or read gives no proof.
 
 ## Deploy repair
 
