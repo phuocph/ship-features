@@ -37,6 +37,8 @@ gate=$(sed -n '/^4\. \*\*Deploy\.\*\*/,/^5\. \*\*Base\.\*\*/p' "$deploy")
 [ "$(printf '%s\n' "$gate" | grep -o 'read the production commit' | grep -c .)" -eq 1 ] || fail "point 4 of the merge gate has no single read of the production commit"
 has "$gate" 'With .no_deploy. false, read the production commit' "point 4 of the merge gate reads the production commit without no_deploy false"
 has "$gate" 'With .no_deploy. true, skip that read' "point 4 of the merge gate does not skip the production read with no_deploy true"
+waits=$(sed -n '/^## After the merge$/,/^## /p' "$deploy" | sed -n '/^2\. \*\*Waits\.\*\*/,/^3\. \*\*Finish\.\*\*/p')
+has "$waits" 'For a failed deploy by command on Resume, use the route filter before entering Repair' "After the merge can enter Repair before route 0 for a failed legacy command with --no-deploy"
 deploy_off=$(sed -n '/^\*\*Deploy off\.\*\*/p' "$deploy")
 has "$deploy_off" 'the filter prints .0. for a merge without a record' "Deploy off does not skip the new deploy and its production read"
 repair=$(sed -n '/^## Deploy repair$/,/^## Deploy by command$/p' "$deploy")

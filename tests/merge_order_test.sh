@@ -47,6 +47,23 @@ read_set "13" "$(slice a '"rerun 123 from attempt 1"' "$(entry 13 true false)")"
 read_set "" "$(slice a '"Release merge lock abc then finish the pull request."' "$(entry 13 true false)")" "release already recorded after a confirmed deploy"
 read_set "" "$(slice a null "")" "a slice without a pull request"
 order "12 14" "$newer,$older" "the reads of a newer merge by the user and an older merge that is not finished"
+handoff=$(sed -n '/^### Give post-merge work the lock$/,/^## /p' "$skill" |
+  sed -n 's/^jq -r --arg state "<holder state>" --argjson rebase_pending "<rebase pending>" --argjson needs_lock "<post-merge needs lock>" '\''\(.*\)'\'' "<run directory>\/run.json"$/\1/p')
+handoff_case() {
+  [ -n "$handoff" ] || fail "$6: Resume has no decision to let pending post-merge work take the open holder's lock"
+  got=$(printf '{"no_merge":%s}' "$5" | jq -r --arg state "$2" --argjson rebase_pending "$3" --argjson needs_lock "$4" "$handoff") ||
+    fail "the lock handoff decision failed on $6"
+  [ "$got" = "$1" ] || fail "$6 gives $got, $1 expected"
+}
+handoff_case release OPEN false true false "A was manually merged and needs a deploy after B's REBASE ended"
+handoff_case wait OPEN true true false "A needs a deploy while B is still running REBASE"
+handoff_case keep OPEN false false false "A has only a read-only wait and B can continue its gate"
+handoff_case keep MERGED false true true "B merged despite its old REBASE state and still owns its post-merge work"
+handoff_case keep CLOSED false true true "B was closed and follows the closed-PR release"
+handoff_case wait OPEN true false true "merge-off Resume still has B's running REBASE"
+handoff_case release OPEN false false true "merge-off Resume has no running REBASE or pending merge"
+deploy=$(sed -n '/^\*\*Take before a command\.\*\*/,/^[0-9]\. \*\*Record\.\*\*/p' "$root/skills/ship-features/deploy.md")
+printf '%s\n' "$deploy" | grep -Fq 'SKILL.md#give-post-merge-work-the-lock' || fail "A's local deploy does not use the same-run lock handoff"
 last=$(sed -n '/^10\. \*\*Merge\.\*\*/p' "$skill")
 [ -n "$last" ] || fail "SKILL.md has no point 10 of Resume"
 if printf '%s\n' "$last" | grep -q 'After the merge'; then fail "Resume, point 10, runs After the merge, and only point 5 runs it for a merge that Resume must finish"; fi

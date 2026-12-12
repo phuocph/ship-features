@@ -55,3 +55,20 @@ production none "$(deploy main ccc completed failure 2026-12-01T12:00:00Z),$(dep
 production none "" "an empty list"
 base=release
 production rrr "$(deploy release rrr completed success 2026-12-01T10:00:00Z),$newer" "a passed run of the base release, then a newer passed run of main"
+
+rerun_filter=$(sed -n "s/^ *jq -r --argjson hammer \"<hammer>\" --argjson workflow \"<workflow deploy>\" --argjson locked \"<owned by this pull request>\" --argjson attempt \"<observed attempt>\" '\(.*\)' <fresh CI read>\$/\1/p" "$root/skills/ship-features/deploy.md")
+[ "$(printf '%s\n' "$rerun_filter" | grep -c .)" -eq 1 ] || fail "a workflow CI rerun after a manual merge has no lock guard"
+rerun_allowed() {
+  got=$(printf '%s\n' "$2" | jq -r --argjson hammer "$3" --argjson workflow "$4" --argjson locked "$5" --argjson attempt 1 "$rerun_filter") ||
+    fail "the CI rerun filter failed on $6"
+  [ "$got" = "$1" ] || fail "$6 gives $got, $1 expected"
+}
+failed_ci='{"attempt":1,"status":"completed","conclusion":"failure"}'
+rerun_allowed false "$failed_ci" true true false "a failed workflow CI run whose pull request does not hold the lock"
+rerun_allowed true "$failed_ci" true true true "the same failed attempt with the pull request's lock"
+rerun_allowed true "$failed_ci" true false false "a CI rerun that cannot start a workflow deploy"
+rerun_allowed false "$failed_ci" false true true "a Resume that turned hammer off"
+rerun_allowed false '{"attempt":1,"status":"completed","conclusion":"success"}' true true true "CI passed while the pull request waited for the lock"
+rerun_allowed false '{"attempt":1,"status":"in_progress","conclusion":""}' true true true "CI is still running after the lock take"
+rerun_allowed false '{"attempt":2,"status":"completed","conclusion":"failure"}' true true true "another attempt already used the rerun"
+rerun_allowed false '{"attempt":1,"status":"completed"}' true true true "CI read has no conclusion"
