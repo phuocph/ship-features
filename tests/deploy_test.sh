@@ -56,14 +56,14 @@ production none "" "an empty list"
 base=release
 production rrr "$(deploy release rrr completed success 2026-12-01T10:00:00Z),$newer" "a passed run of the base release, then a newer passed run of main"
 
-source_filter=$(sed -n "/^jq --argjson ci \"<CI list JSON>\" --argjson limit \"<deploy start limit minutes>\" '\$/,/^' <deploy list>\$/p" "$root/skills/ship-features/deploy.md" | sed '1d;$d')
+source_filter=$(sed -n "/^jq --argjson ci \"<CI list JSON>\" --argjson limit \"<deploy start limit minutes>\" --argjson preceding \"<preceding deploys JSON>\" '\$/,/^' <deploy list>\$/p" "$root/skills/ship-features/deploy.md" | sed '1d;$d')
 source_filter=${source_filter:-.}
 release_sha=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
 main_sha=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
-release_ci='{"databaseId":41,"event":"push","headBranch":"release","headSha":"'$release_sha'","status":"completed","conclusion":"success","updatedAt":"2026-12-01T10:00:00Z"}'
-workflow_deploy='{"databaseId":42,"event":"workflow_run","headBranch":"main","headSha":"'$main_sha'","status":"completed","conclusion":"success","createdAt":"2026-12-01T10:00:05Z","startedAt":"2026-12-01T10:05:00Z","updatedAt":"2026-12-01T10:06:00Z","eligibleBranches":["release","feature/x"]}'
+release_ci='{"databaseId":41,"attempt":1,"workflowDatabaseId":101,"configured":true,"event":"push","headBranch":"release","headSha":"'$release_sha'","status":"completed","conclusion":"success","updatedAt":"2026-12-01T10:00:00Z"}'
+workflow_deploy='{"databaseId":42,"event":"workflow_run","headBranch":"main","headSha":"'$main_sha'","status":"completed","conclusion":"success","createdAt":"2026-12-01T10:00:05Z","startedAt":"2026-12-01T10:05:00Z","updatedAt":"2026-12-01T10:06:00Z","eligibleBranches":["release","feature/x"],"eligibleWorkflows":[101]}'
 workflow_production() {
-  got=$(printf '[%s]' "$3" | jq -r --arg base release --argjson ci "[$2]" --argjson limit 5 "($source_filter) | ($production_filter)") ||
+  got=$(printf '[%s]' "$3" | jq -r --arg base release --argjson ci "[$2]" --argjson limit 5 --argjson preceding '[]' "($source_filter) | ($production_filter)") ||
     fail "the workflow production filter failed on $4"
   [ "$got" = "$1" ] || fail "$4 gives $got, $1 expected"
 }
@@ -85,7 +85,7 @@ workflow_production "$release_sha" "" "$dispatch" "a manual deploy dispatched on
 unknown=$(printf '%s' "$workflow_deploy" | jq -c '.databaseId = 46 | .createdAt = "2026-12-01T10:15:00Z" | .updatedAt = "2026-12-01T10:16:00Z"')
 workflow_production unverified "$release_ci" "$workflow_deploy,$unknown" "a newer unknown deploy supersedes an older known success"
 workflow_latest() {
-  got=$(printf '[%s]' "$3" | jq -r --arg base release --argjson ci "[$2]" --argjson limit 5 "($source_filter) | ($filter) |
+  got=$(printf '[%s]' "$3" | jq -r --arg base release --argjson ci "[$2]" --argjson limit 5 --argjson preceding '[]' "($source_filter) | ($filter) |
     if . == null then \"none\" elif .source == null then \"unverified\" elif .conclusion == \"success\" then .source.sha else .conclusion end") ||
     fail "the newest workflow deploy filter failed on $4"
   [ "$got" = "$1" ] || fail "$4 gives $got, $1 expected"
@@ -103,7 +103,7 @@ workflow_latest unverified "$release_ci,$feature_pr" "$workflow_deploy" "an admi
 earlier_pr=$(printf '%s' "$feature_pr" | jq -c '.databaseId = 50 | .updatedAt = "2026-12-01T09:59:55Z"')
 pr_child=$(printf '%s' "$workflow_deploy" | jq -c '.databaseId = 51 | .createdAt = "2026-12-01T09:59:58Z" | .startedAt = "2026-12-01T09:59:59Z" | .updatedAt = "2026-12-01T10:07:00Z"')
 workflow_latest "$release_sha" "$earlier_pr,$release_ci" "$workflow_deploy,$pr_child" "an admitted PR child is accounted for and its notification leaves production intact"
-pr_source=$(printf '[%s]' "$pr_child" | jq -r --argjson ci "[$earlier_pr]" --argjson limit 5 "($source_filter) | first | .source | [.ci_id, .ci_event, .ci_conclusion] | @tsv") || fail "read PR CI attribution"
+pr_source=$(printf '[%s]' "$pr_child" | jq -r --argjson ci "[$earlier_pr]" --argjson limit 5 --argjson preceding '[]' "($source_filter) | first | .source | [.ci_id, .ci_event, .ci_conclusion] | @tsv") || fail "read PR CI attribution"
 [ "$pr_source" = "$(printf '50\tpull_request\tsuccess')" ] || fail "a PR child must retain its CI id, event and conclusion"
 workflow_latest unverified "$release_ci,$feature_ci" "$workflow_deploy" "a real competing push leaves the deploy unverified"
 later_ci=$(printf '%s' "$next_ci" | jq -c '.databaseId = 45 | .headSha = ("d" * 40) | .updatedAt = "2026-12-01T10:07:00Z"')
@@ -121,7 +121,7 @@ workflow_latest "$release_sha" "$old_ci,$release_ci" "$workflow_deploy" "a newly
 workflow_latest unverified "$old_ci" "$workflow_deploy" "an out-of-window CI alone cannot verify a deploy"
 failed_source=$(printf '%s' "$next_ci" | jq -c '.conclusion = "failure"')
 workflow_latest "$release_sha" "$release_ci,$failed_source" "$fast_deploy,$next_deploy" "a successful notification child of failed CI leaves prior production intact"
-failed_ci_result=$(printf '[%s]' "$next_deploy" | jq -r --argjson ci "[$failed_source]" --argjson limit 5 "($source_filter) | first | .source | [.ci_id, .ci_conclusion] | @tsv") || fail "read failed CI attribution"
+failed_ci_result=$(printf '[%s]' "$next_deploy" | jq -r --argjson ci "[$failed_source]" --argjson limit 5 --argjson preceding '[]' "($source_filter) | first | .source | [.ci_id, .ci_conclusion] | @tsv") || fail "read failed CI attribution"
 [ "$failed_ci_result" = "$(printf '43\tfailure')" ] || fail "a failed CI child must retain its CI id and failure conclusion"
 tip_ci=$(printf '%s' "$release_ci" | jq -c --arg sha "$tip_sha" '.databaseId = 43 | .headSha = $sha | .updatedAt = "2026-12-01T10:20:00Z"')
 tip_deploy=$(printf '%s' "$workflow_deploy" | jq -c '.databaseId = 44 | .createdAt = "2026-12-01T10:20:08Z" | .updatedAt = "2026-12-01T10:21:00Z"')
@@ -162,3 +162,46 @@ successful_pr_child=$(printf '%s' "$failed_ci_child" | jq -c '.source.ci_event =
 expect failure "$failed,$successful_pr_child" "a successful PR child after a failed deploy"
 production bbb "$newer,$successful_pr_child" "a successful PR child after a known direct deploy"
 production none "$successful_pr_child" "only a successful PR child"
+
+# Previous attempts keep their own result when GitHub lists a later attempt for the same run.
+attempt_filter=$(sed -n "s/^ *--jq '\\({databaseId: .id, attempt: .run_attempt, .*}\\)'$/\\1/p" "$root/skills/ship-features/deploy.md")
+[ -n "$attempt_filter" ] || fail "deploy.md does not normalize prior attempts hidden by the latest CI run"
+grep -q '/actions/runs/.*/attempts/' "$root/skills/ship-features/deploy.md" || fail "deploy.md does not read prior CI attempts"
+ci_attempt_one=$(jq -nc --arg sha "$release_sha" '{
+  id: 41, run_attempt: 1, workflow_id: 101, event: "push", head_branch: "release", head_sha: $sha,
+  status: "completed", conclusion: "success", updated_at: "2026-12-01T10:00:00Z"
+}' | jq -ce "($attempt_filter) | .configured = (.workflowDatabaseId == 101)") || fail "normalize the historical GitHub CI attempt"
+printf '[%s,%s]' "$ci_attempt_one" "$release_ci" | jq -e '.[0] == .[1]' >/dev/null ||
+  fail "the historical CI endpoint did not keep the original attempt fields"
+ci_attempt_two=$(printf '%s' "$ci_attempt_one" | jq -c '.attempt = 2 | .conclusion = "failure" | .updatedAt = "2026-12-01T10:01:00Z"')
+workflow_latest "$release_sha" "$ci_attempt_two,$ci_attempt_one" "$fast_deploy,$next_deploy" "the first attempt deployed before a failed rerun of the same CI run"
+attempt_sources=$(printf '[%s]' "$fast_deploy,$next_deploy" | jq -c --argjson ci "[$ci_attempt_two,$ci_attempt_one]" --argjson limit 5 --argjson preceding '[]' "($source_filter) | map(.source | [.ci_id, .ci_attempt, .ci_conclusion])") || fail "read deploy sources for both attempts of the same CI run"
+[ "$attempt_sources" = '[[41,1,"success"],[41,2,"failure"]]' ] || fail "the deploy children have source attempts $attempt_sources, expected run 41 attempts 1 and 2"
+
+merge_deploy_filter=$(sed -n "s/^jq --arg base \"<base.branch>\" --arg sha \"<merge_sha>\" --argjson ci_id \"<CI run id>\" --argjson attempt \"<CI attempt>\" '\\(.*\\)' <deploy list>$/\\1/p" "$root/skills/ship-features/deploy.md")
+[ -n "$merge_deploy_filter" ] || fail "the post-merge wait has no CI attempt match"
+merge_deploy() {
+  got=$(printf '[%s]' "$2" | jq -r --arg base release --arg sha "$release_sha" --argjson ci_id 41 --argjson attempt 2 --argjson ci "[$3]" --argjson limit 5 --argjson preceding '[]' "($source_filter) | ($merge_deploy_filter) | .databaseId") ||
+    fail "the post-merge deploy filter failed on $4"
+  [ "$got" = "$1" ] || fail "$4 gives deploy $got, $1 expected"
+}
+failed_attempt_one=$(printf '%s' "$ci_attempt_one" | jq -c '.conclusion = "failure"')
+passed_attempt_two=$(printf '%s' "$ci_attempt_two" | jq -c '.conclusion = "success"')
+merge_deploy null "$fast_deploy" "$failed_attempt_one,$passed_attempt_two" "only the notification from the failed attempt exists"
+merge_deploy null "$fast_deploy" "$ci_attempt_one,$passed_attempt_two" "only the deploy of an earlier successful attempt exists"
+merge_deploy 44 "$fast_deploy,$next_deploy" "$failed_attempt_one,$passed_attempt_two" "the child of the passing rerun exists"
+merge_deploy 42 "$dispatch" "$passed_attempt_two" "a direct deploy of the merge SHA exists"
+
+# A deploy trigger can admit several workflows but only the configured CI proves production.
+configured_ci=$ci_attempt_one
+other_workflow=$(printf '%s' "$next_ci" | jq -c '.workflowDatabaseId = 102 | .configured = false')
+unlisted_workflow=$(printf '%s' "$configured_ci" | jq -c '.databaseId = 52 | .workflowDatabaseId = 103 | .configured = false')
+multi_deploy=$(printf '%s' "$fast_deploy" | jq -c '.eligibleWorkflows = [101,102]')
+notification=$(printf '%s' "$next_deploy" | jq -c '.eligibleWorkflows = [101,102]')
+workflow_production "$release_sha" "$configured_ci,$unlisted_workflow" "$multi_deploy" "a multi-workflow trigger excludes a workflow outside its list"
+workflow_production "$release_sha" "$configured_ci,$other_workflow" "$multi_deploy,$notification" "a successful child of another workflow leaves verified production intact"
+workflow_production none "$other_workflow" "$notification" "only a successful child of another workflow"
+nearby_other_workflow=$(printf '%s' "$other_workflow" | jq -c '.updatedAt = "2026-12-01T10:00:01Z"')
+workflow_production unverified "$configured_ci,$nearby_other_workflow" "$multi_deploy" "two admitted workflows can both explain the same child"
+workflow_sources=$(printf '[%s]' "$multi_deploy,$notification" | jq -c --argjson ci "[$configured_ci,$other_workflow]" --argjson limit 5 --argjson preceding '[]' "($source_filter) | map(.source | [.ci_workflow_id, .ci_configured])") || fail "read deploy sources from a multi-workflow trigger"
+[ "$workflow_sources" = '[[101,true],[102,false]]' ] || fail "the deploy children have workflow sources $workflow_sources, expected configured workflow 101 and other workflow 102"
