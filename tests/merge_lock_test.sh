@@ -53,13 +53,12 @@ field() {
 }
 
 take_route() {
-  decision=$(jq -c --arg run_id "$2" --arg ledger "$3" --arg slice "$4" --argjson pr "$5" "$take_filter" "$out") ||
+  decision=$(jq -c --arg run_id "$2" --arg ledger "$3" --arg slice "$4" --argjson pr "$5" --argjson post_merge "$6" "$take_filter" "$out") ||
     fail "classify the fresh lock status after acquire changed"
   outcome=$(printf '%s\n' "$decision" | jq -r '.result') || fail "read the take decision"
   [ "$outcome" = "$1" ] || fail "replayed acquire routes to $outcome, expected $1"
-  if [ "$1" = owned ]; then
-    [ "$(printf '%s\n' "$decision" | jq -r '.oid')" = "$held_oid" ] || fail "replayed acquire did not recover the held OID"
-  fi
+  actual_oid=$(printf '%s\n' "$decision" | jq -r '.oid // empty') || fail "read the replayed take OID"
+  [ "$actual_oid" = "${7:-}" ] || fail "replayed acquire returned OID '$actual_oid', expected '${7:-}'"
 }
 
 now=$(date -u +%Y-%m-%dT%H:%M:%SZ)
@@ -152,18 +151,19 @@ check 0 changed acquire "$winner" "$winner_ledger" "$winner_slice" "$winner_pr" 
 check 0 held status "$winner" 20
 field .oid "$held_oid"
 field .health active
-take_route owned "$winner_run" "$winner_ledger" "$winner_slice" "$winner_pr"
-take_route wait "$right_run" "$winner_ledger" "$winner_slice" "$winner_pr"
-take_route wait "$winner_run" "$loser_ledger" "$winner_slice" "$winner_pr"
-take_route wait "$winner_run" "$winner_ledger" "$loser_slice" "$winner_pr"
-take_route wait "$winner_run" "$winner_ledger" "$winner_slice" "$loser_pr"
+take_route restart "$winner_run" "$winner_ledger" "$winner_slice" "$winner_pr" false "$held_oid"
+take_route owned "$winner_run" "$winner_ledger" "$winner_slice" "$winner_pr" true "$held_oid"
+take_route wait "$right_run" "$winner_ledger" "$winner_slice" "$winner_pr" false
+take_route wait "$winner_run" "$loser_ledger" "$winner_slice" "$winner_pr" false
+take_route wait "$winner_run" "$winner_ledger" "$loser_slice" "$winner_pr" false
+take_route wait "$winner_run" "$winner_ledger" "$winner_slice" "$loser_pr" false
 check 0 released release "$winner" "$winner_ledger" "$winner_slice" "$winner_pr" "$held_oid"
 check 0 free status "$loser" 20
 free_oid=$(jq -er '.oid | select(length > 0)' "$out") || fail "release did not record a free generation"
 check 0 changed acquire "$loser" "$loser_ledger" "$loser_slice" "$loser_pr" ''
 check 0 free status "$loser" 20
 field .oid "$free_oid"
-take_route restart "$winner_run" "$winner_ledger" "$winner_slice" "$winner_pr"
+take_route restart "$winner_run" "$winner_ledger" "$winner_slice" "$winner_pr" false
 
 mkdir "$tmp/bin" || fail "create test clock directory"
 cat > "$tmp/bin/date" <<'EOF' || fail "write the test clock"

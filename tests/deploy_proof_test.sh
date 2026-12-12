@@ -42,6 +42,14 @@ rollback=$(printf '%s\n' "$job_evidence" | jq -c --arg sha "$old_sha" '.deployme
 check "$old_sha" "$passed_jobs" "$rollback" "a successful job superseded by an authoritative rollback"
 unproven_current=$(printf '%s\n' "$rollback" | jq -c --arg sha "$merge_sha" '.deployment |= (.sha = $sha | .state = "in_progress")')
 check unverified "$passed_jobs" "$unproven_current" "a successful job superseded by a pending authoritative deployment"
+failed_current=$(printf '%s\n' "$unproven_current" | jq -c '.deployment |= (.state = "failure" | .id = 17 | .url = "https://github.test/example/project/deployments/17")')
+check failed "$passed_jobs" "$failed_current" "a successful job superseded by an authoritative deployment failure"
+error_current=$(printf '%s\n' "$failed_current" | jq -c '.deployment.state = "error"')
+check failed "$passed_jobs" "$error_current" "a successful job superseded by an authoritative deployment error"
+authority=$(printf '%s\n' "$failed_current" | jq -c .deployment)
+authority_result=$(printf '[]\n' | jq -er --arg base release --argjson deployment "$authority" "($production_filter) | select(.run == null and .deployment == \$deployment) | .result") ||
+  fail "an authoritative failure lost its deployment record or invented a workflow run"
+[ "$authority_result" = failed ] || fail "an authoritative failure gave $authority_result without a workflow run"
 automatic_status=$(printf '%s\n' "$rollback" | jq -c '.deployment.reported_by_deploy = false')
 check "$merge_sha" "$passed_jobs" "$automatic_status" "a successful job with only a non-authoritative environment status"
 
@@ -103,6 +111,17 @@ check unverified "$earlier_after_rerun" "$job_evidence" "different releases with
 
 new_deploy=$(printf '%s\n' "$new_deploy" | jq -c '.conclusion = "failure"')
 check "$merge_sha" "$passed_jobs" "$job_evidence" "a successful production action in a workflow that failed at another job"
+publish_then_notify_fails=$(printf '%s\n' "$passed_jobs" | jq -c '.[1] |= (.conclusion = "failure" |
+  .steps += [{name: "Notify", status: "completed", conclusion: "failure", completed_at: "2026-12-01T10:01:00Z"}])')
+publish_no_rollback=$(printf '%s\n' "$job_evidence" | jq -c '.no_rollback = true')
+check "$merge_sha" "$publish_then_notify_fails" "$publish_no_rollback" "a successful publication followed by a failed notification in the same job"
+check failed "$publish_then_notify_fails" "$job_evidence" "a failed production job without proof that the successful step was final"
+failed_whole_job=$(printf '%s\n' "$publish_no_rollback" | jq -c '.step = ""')
+check failed "$publish_then_notify_fails" "$failed_whole_job" "a failed whole job whose proof requires job success"
+publication=$(printf '%s\n' "$new_deploy" | jq -c --argjson jobs "$publish_then_notify_fails" --argjson evidence "$publish_no_rollback" \
+  "($proof_filter) | [.conclusion, .production_at]") || fail "read the publish step's time"
+expected_publication=$(jq -nc '["failure", ("2026-12-01T10:00:00Z" | fromdateiso8601)]')
+[ "$publication" = "$expected_publication" ] || fail "publication changed the raw conclusion or used a later step's time: $publication"
 new_deploy=$(printf '%s\n' "$new_deploy" | jq -c 'del(.source)')
 repair='{"deployment":{"state":"success","sha":"'$merge_sha'","reported_by_deploy":true}}'
 check "$merge_sha" '[]' "$repair" "an authoritative repair after an unattributed failed workflow"

@@ -212,8 +212,7 @@ Go to step 2 while a slice waits for a place under its [parallel cap](#2-start-a
 Stop and write the final report when one of these is true:
 
 - Each slice has the status `merged`, `waiting` or `parked`.
-- With hammer off, a run of `ci.workflow` or `deploy.workflow`, or a [deploy by command](deploy.md#deploy-by-command), failed after a merge.
-- With hammer on, `ci.workflow` failed two times after a merge.
+- A post-merge wait or repair stops the run under [After the merge](deploy.md#after-the-merge) or [Deploy repair](deploy.md#deploy-repair).
 - The ledger has a `pause`. [ledger.md](ledger.md) has the pause reasons and the `next` that each one leaves.
 
 **Notices.** Send one notice for each of these events: the run start of step 1, point 8, the final report, a stall, a failed run of `ci.workflow` or `deploy.workflow`, a failed deploy by command, a `pause`, and a slice parked with `needs_user`. An event that also ends the run gets one notice. Each notice after the run start, and the final report, starts with the run id. Write the text to `<run directory>/notice.txt`. When `notify.command` of the ledger is not null, run `sh -c "$(jq -r .config.notify.command "<run directory>/run.json")" ship-features "$(cat "<run directory>/notice.txt")"`. The command reads the text as `$1`, so the text is data and never shell source. When your agent has a tool that sends a notice to the user, send the text with it too.
@@ -227,6 +226,8 @@ The final report is one message in `report.language`. It starts with the run id.
 | The id and the title | The status, with the park reason | The URL, with the round count. A count above `review.target_rounds` gets the words "the review rules need a fix" and the title of each blocking finding after that round | Each item of `merge.user_items` that the pull request has, each deferred answer, each item of `wanted_changes`, the count of follow-ups, each reply of [review.md](review.md#review-loop) to a finding, and for a parked slice, what the user does to start it again, as [Park reasons](ledger.md#park-reasons) says. A slice parked with `merge_off` has two options: merge the pull request by hand and then call the skill with `--run <run id>`, or call the skill with `--run <run id> --merge` |
 
 Below the table, include the holder of `merge_lock_wait` when it is set. Say that the run waited for the holder, and give its run id, slice, pull request and acquisition time. When this run leaves its own lock held, name its holder and the step in `next` that Resume must finish.
+
+Include the raw workflow failures and wait outcomes given by [After the merge](deploy.md#after-the-merge).
 
 Then say how to continue. With `no_merge` false, the sentence says that the run merges each approved pull request. With `no_merge` true, the sentence says that the run merges no pull request and leaves each approved pull request open, and that `--merge` in the next call is a choice for the whole run. [Resume](#resume) says what `--merge` does for each pull request. In both cases, the user answers the open items, and does what the row says for each parked slice that the user wants to start again. Then the user calls the skill again with `--run <run id>` and the arguments of those choices, for example the id of a slice or `--merge`.
 
@@ -301,7 +302,7 @@ A call for a run with a ledger continues it. A process can die at any line, also
 7. When the ledger has a `pause`, set `pause` to null and continue its slice from `next`. The failed runs of the pause were not rounds.
 8. Give each `waiting` slice whose slices are now on the base branch by the rule of step 6 the status `queued`, and write its brief. An argument whose id is the id of a `parked` slice of the ledger names that slice for point 9, and adds no slice. Add each other slice of the arguments with step 1, points 3 to 8, with `hammer`, `no_merge`, `no_deploy`, `models` and the answers of the ledger.
 9. A `parked` slice starts again only when the user names it or answers its question, unless the row of its park reason says that no name is necessary. [ledger.md](ledger.md) says what each restart does, and step 7 says when it starts.
-10. **Merge.** If `next` waits for post-merge work named in point 5, finish that work first. With `no_merge` false, a recorded pre-merge take follows **Take** in [Merge lock](deploy.md#merge-lock). A pre-merge lock wait follows [Waiting for the merge lock](#waiting-for-the-merge-lock). In the other cases, run the [merge gate](deploy.md#merge-gate) when `next` names the gate, a merge, a pre-merge take or a pre-merge lock wait. A merge that happened shows as `MERGED` in its first read, so the run makes no second merge.
+10. **Merge.** If `next` waits for post-merge work named in point 5, finish that work first. With `no_merge` false, a recorded pre-merge take follows **Take** in [Merge lock](deploy.md#merge-lock). With `no_merge` false, a pre-merge lock wait follows [Waiting for the merge lock](#waiting-for-the-merge-lock). In the other cases, run the [merge gate](deploy.md#merge-gate) from its start when `next` names the gate, a merge, a pre-merge take or a pre-merge lock wait. A merge that happened shows as `MERGED` in its first read, so the run makes no second merge.
 
 A slice with `owner: orchestrator` and a `next` without an out prefix continues with the action of `next`. Send no message that `next` does not name.
 
