@@ -51,6 +51,45 @@ expect failed verified "$tip" false "a newer deployed base tip during an ordinar
 expect failed verified "$other_sha" true "a deployed descendant that is not the current base tip"
 expect failed failed '' true "a known terminal deployment failure"
 expect unverified unverified '' true "an unreadable or still-pending deployment"
+
+unmatched_filter=$(sed -n "s/^jq -r --argjson idle \"<production dependencies idle>\" '\(.*\)' <production result>\$/\1/p" "$deploy")
+workflow_waits=$(sed -n '/^[*][*]The deploy of the merge[*][*]/,/^[*][*]Verify a workflow deploy[.][*][*]/p' "$deploy")
+printf '%s\n' "$workflow_waits" | grep -q 'If the saved pair can no longer be matched, try ..Workflow wait without a match' ||
+  fail "the saved deploy wait does not try current authority when attribution stops matching"
+printf '%s\n' "$workflow_waits" | grep -q 'When a deploy appeared with an unknown source, try ..Workflow wait without a match' ||
+  fail "the workflow start limit pauses on unknown attribution before trying current authority"
+if [ -z "$unmatched_filter" ]; then
+  fail "a timed-out or unmatched workflow wait cannot recover from verified deployment authority"
+else
+  unmatched() {
+    selected=$(printf '%s\n' "$1" | jq -r --argjson idle "$2" "$unmatched_filter") || return
+    if [ "$selected" != true ]; then
+      printf '%s\n' unresolved
+      return
+    fi
+    production_result=$(printf '%s\n' "$1" | jq -r .result) || return
+    production_sha=$(printf '%s\n' "$1" | jq -r .sha) || return
+    outcome "$production_result" "$production_sha" "$3"
+  }
+  authority() {
+    jq -cn --arg sha "$1" '{result: "verified", sha: $sha, deployment: {id: 21, state: "success", sha: $sha, status_at: "2026-12-01T10:01:00Z"}}'
+  }
+  expect_unmatched() {
+    got=$(unmatched "$2" "$3" "$4") || { fail "recovery failed on $5"; return; }
+    [ "$got" = "$1" ] || fail "$5 gives $got, $1 expected"
+  }
+  exact=$(authority "$merge_sha")
+  newer=$(authority "$tip")
+  expect_unmatched passed "$exact" true false "fresh timeout with exact authoritative production and no active dependencies"
+  expect_unmatched passed "$newer" true true "saved child lost attribution after the current containing tip went to production"
+  expect_unmatched failed "$newer" true false "a fresh wait whose authoritative production is already a different tip"
+  expect_unmatched unresolved "$exact" false true "authority with an active production dependency"
+  expect_unmatched unresolved "$exact" null true "authority with unreadable dependency state"
+  job_only=$(printf '%s\n' "$exact" | jq -c 'del(.deployment) | .run = {databaseId: 42}')
+  expect_unmatched unresolved "$job_only" true true "job evidence without winning deployment authority"
+  unclear=$(printf '%s\n' "$exact" | jq -c '.result = "unverified" | .sha = null')
+  expect_unmatched unresolved "$unclear" true true "deployment metadata without a verified production result"
+fi
 tip=$previous_sha
 expect failed verified "$tip" true "a deployed base tip that does not contain the merge"
 exit "$status"

@@ -48,10 +48,10 @@ read_set "" "$(slice a '"Release merge lock abc then finish the pull request."' 
 read_set "" "$(slice a null "")" "a slice without a pull request"
 order "12 14" "$newer,$older" "the reads of a newer merge by the user and an older merge that is not finished"
 handoff=$(sed -n '/^### Give post-merge work the lock$/,/^## /p' "$skill" |
-  sed -n 's/^jq -r --arg state "<holder state>" --argjson rebase_pending "<rebase pending>" --argjson needs_lock "<post-merge needs lock>" '\''\(.*\)'\'' "<run directory>\/run.json"$/\1/p')
+  sed -n 's/^jq -r --arg state .* '\''\(.*\)'\'' "<run directory>\/run.json"$/\1/p')
 handoff_case() {
   [ -n "$handoff" ] || fail "$6: Resume has no decision to let pending post-merge work take the open holder's lock"
-  got=$(printf '{"no_merge":%s}' "$5" | jq -r --arg state "$2" --argjson rebase_pending "$3" --argjson needs_lock "$4" "$handoff") ||
+  got=$(printf '{"no_merge":%s}' "$5" | jq -r --arg state "$2" --argjson rebase_pending "$3" --argjson needs_lock "$4" --argjson check_stopped "${7:-false}" "$handoff") ||
     fail "the lock handoff decision failed on $6"
   [ "$got" = "$1" ] || fail "$6 gives $got, $1 expected"
 }
@@ -62,6 +62,10 @@ handoff_case keep MERGED false true true "B merged despite its old REBASE state 
 handoff_case keep CLOSED false true true "B was closed and follows the closed-PR release"
 handoff_case wait OPEN true false true "merge-off Resume still has B's running REBASE"
 handoff_case release OPEN false false true "merge-off Resume has no running REBASE or pending merge"
+handoff_case release OPEN false false false "a failed deploy check stops Resume with an idle open holder" true
+handoff_case keep OPEN true false false "a failed deploy check stops Resume with a running REBASE" true
+handoff_case keep MERGED false false false "a failed deploy check cannot release a holder whose merge happened" true
+handoff_case keep '' false false false "a failed deploy check cannot release a holder whose merge is unresolved" true
 deploy=$(sed -n '/^\*\*Take before a command\.\*\*/,/^[0-9]\. \*\*Record\.\*\*/p' "$root/skills/ship-features/deploy.md")
 printf '%s\n' "$deploy" | grep -Fq 'SKILL.md#give-post-merge-work-the-lock' || fail "A's local deploy does not use the same-run lock handoff"
 last=$(sed -n '/^10\. \*\*Merge\.\*\*/p' "$skill")
