@@ -59,3 +59,25 @@ merge-lock-wait-slice	$.merge_lock_wait.slice: 'A/B' does not match	.merge_lock_
 merge-lock-wait-pr	$.merge_lock_wait.pr: 0 is less than the minimum of 1	.merge_lock_wait.pr = 0
 merge-lock-wait-acquired-at	$.merge_lock_wait.acquired_at: 'today' does not match	.merge_lock_wait.acquired_at = "today"
 merge-lock-wait-stale-notice	$.merge_lock_wait.stale_notice: 'yes' is not of type 'boolean'	.merge_lock_wait.stale_notice = "yes"
+standalone-spec-source	$.slices['order-export'].source: 'pull-request' was expected	del(.slices["order-filters"]) | .slices["order-export"] |= (.spec = null | .session_id = null)
+standalone-with-session	$.slices['order-export'].session_id:	del(.slices["order-filters"]) | .slices["order-export"] |= (.spec = null | .source = "pull-request")
+standalone-sub-session-owner	$.slices['order-export'].owner: 'sub_session' is not one of	del(.slices["order-filters"]) | .slices["order-export"] |= (.spec = null | .source = "pull-request" | .session_id = null | .owner = "sub_session")
+standalone-with-another-slice	$.slices:	.slices["order-export"] |= (.spec = null | .source = "pull-request" | .session_id = null)
+standalone-without-pr	$.slices['order-export'].prs: [] should be non-empty	del(.slices["order-filters"]) | .slices["order-export"] |= (.spec = null | .source = "pull-request" | .session_id = null | .prs = [])
+standalone-two-prs	$.slices['order-export'].prs:	del(.slices["order-filters"]) | .slices["order-export"] |= (.spec = null | .source = "pull-request" | .session_id = null | .prs += .prs)
+rebase-without-source-ref	$.slices['order-export'].prs[0].rebase: 'source_ref' is a required property	.slices["order-export"].prs[0].rebase = {head: ("1" * 40), tip: ("2" * 40), source_repo: "example/shop", published: false}
+rebase-head-short	$.slices['order-export'].prs[0].rebase.head: 'abc' does not match	.slices["order-export"].prs[0].rebase = {head: "abc", tip: ("2" * 40), source_repo: "example/shop", source_ref: "refs/heads/topic", published: false}
+rebase-tip-short	$.slices['order-export'].prs[0].rebase.tip: 'abc' does not match	.slices["order-export"].prs[0].rebase = {head: ("1" * 40), tip: "abc", source_repo: "example/shop", source_ref: "refs/heads/topic", published: false}
+rebase-source-repo-url	$.slices['order-export'].prs[0].rebase.source_repo: 'https://example.com/a/b' does not match	.slices["order-export"].prs[0].rebase = {head: ("1" * 40), tip: ("2" * 40), source_repo: "https://example.com/a/b", source_ref: "refs/heads/topic", published: false}
+rebase-pull-ref	$.slices['order-export'].prs[0].rebase.source_ref: 'refs/pull/12/head' does not match	.slices["order-export"].prs[0].rebase = {head: ("1" * 40), tip: ("2" * 40), source_repo: "example/shop", source_ref: "refs/pull/12/head", published: false}
+rebase-without-published	$.slices['order-export'].prs[0].rebase: 'published' is a required property	.slices["order-export"].prs[0].rebase = {head: ("1" * 40), tip: ("2" * 40), source_repo: "example/shop", source_ref: "refs/heads/topic"}
+rebase-published-string	$.slices['order-export'].prs[0].rebase.published: 'yes' is not of type 'boolean'	.slices["order-export"].prs[0].rebase = {head: ("1" * 40), tip: ("2" * 40), source_repo: "example/shop", source_ref: "refs/heads/topic", published: "yes"}
+check-wait-without-deadline	$.slices['order-export'].prs[0].check_wait: 'deadline' is a required property	.slices["order-export"].prs[0].check_wait = {head: ("1" * 40)}
+check-wait-head-short	$.slices['order-export'].prs[0].check_wait.head: 'abc' does not match	.slices["order-export"].prs[0].check_wait = {head: "abc", deadline: null}
+check-wait-deadline-negative	$.slices['order-export'].prs[0].check_wait.deadline: -1 is less than the minimum	.slices["order-export"].prs[0].check_wait = {head: ("1" * 40), deadline: -1}
+check-wait-extra-key	$.slices['order-export'].prs[0].check_wait: Additional properties are not allowed	.slices["order-export"].prs[0].check_wait = {head: ("1" * 40), deadline: null, extra: true}
+local-ci-without-started	$.slices['order-export'].prs[0].local_ci: 'started' is a required property	.slices["order-export"].prs[0].local_ci = {head: ("1" * 40), attempt: 1}
+local-ci-head-short	$.slices['order-export'].prs[0].local_ci.head: 'abc' does not match	.slices["order-export"].prs[0].local_ci = {head: "abc", attempt: 1, started: 0}
+local-ci-zero-attempt	$.slices['order-export'].prs[0].local_ci.attempt: 0 is less than the minimum	.slices["order-export"].prs[0].local_ci = {head: ("1" * 40), attempt: 0, started: 0}
+local-ci-started-negative	$.slices['order-export'].prs[0].local_ci.started: -1 is less than the minimum	.slices["order-export"].prs[0].local_ci = {head: ("1" * 40), attempt: 1, started: -1}
+local-ci-extra-key	$.slices['order-export'].prs[0].local_ci: Additional properties are not allowed	.slices["order-export"].prs[0].local_ci = {head: ("1" * 40), attempt: 1, started: 0, extra: true}

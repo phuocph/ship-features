@@ -344,6 +344,29 @@ for want in 'git diff upstream/release...HEAD' 'the section "## Checks" of docs/
   grep -q -F -- "$want" "$tmp/claude-review-2.in" || fail "claude review prompt lacks: $want"
 done
 jq -e '.model == "gpt-a" and .effort == "high" and .threads == [{model: "gpt-a", effort: "high"}, {model: "gpt-b", effort: "low"}]' "$run_dir/slice-cli/codex-review.session.json" > /dev/null || fail "codex review threads: $(cat "$run_dir/slice-cli/codex-review.session.json")"
+
+trusted="$tmp/trusted reviewer"
+trusted_base=$(git -C "$wt" rev-parse origin/main) || fail "cannot read the trusted base"
+git -C "$wt" worktree add -q --detach "$trusted" "$trusted_base" || fail "cannot prepare a trusted reviewer checkout"
+review_head=$(git -C "$wt" rev-parse HEAD) || fail "cannot read the PR head"
+review_history="$run_dir/slice-cli/review-history"
+mkdir -p "$review_history" || fail "cannot prepare run-owned review history"
+for agent in claude codex; do
+  review_prefix="$run_dir/slice-cli/$agent-trusted"
+  review_input="$tmp/$agent-trusted.in"
+  stubbed STUB_STDIN="$review_input" SHIP_FEATURES_REVIEW_HEAD="$review_head" SHIP_FEATURES_REVIEW_HISTORY="$review_history" \
+    sh "$skill/adapters/$agent.sh" review "$trusted" "$trusted_base" default default "$review_prefix" AGENTS.md '## Review guidelines' > "$tmp/out" ||
+    fail "$agent standalone review: $(cat "$tmp/out")"
+  [ "$(jq -r 'select(.cwd) | .cwd' "$review_prefix.events.jsonl")" = "$trusted" ] || fail "$agent did not use the trusted checkout"
+  grep -q -F -- "git diff $trusted_base...$review_head" "$review_input" || fail "$agent did not target the exact PR head"
+  grep -q -F -- "$review_history" "$review_input" || fail "$agent did not get the run-owned history"
+  if [ "$agent" = claude ]; then
+    grep -q -F -- '+second head line' "$review_input" || fail "Claude did not see the PR commits from the trusted checkout"
+  else
+    [ "$(tail -n 1 "$review_input.args")" = - ] || fail "Codex did not take the standalone review prompt"
+  fi
+done
+
 mkdir "$sessions/rollout-z-t-3.jsonl"
 q5="$run_dir/slice-cli/codex-review-2"
 stubbed STUB_STDIN="$tmp/codex-review-2.in" sh "$skill/adapters/codex.sh" review "$wt" origin/main default default "$q5" AGENTS.md h > "$tmp/out" 2> /dev/null
