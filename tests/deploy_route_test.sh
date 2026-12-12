@@ -41,3 +41,17 @@ before_ci=$(printf '%s\n' "$waits" | sed '/^   - A Resume whose .*records termin
 [ "$before_ci" != "$waits" ] || fail "After the merge has no CI wait fallback"
 printf '%s\n' "$before_ci" | grep -q 'For each other record in .deploys. for this .merge_sha., use the same route filter before reading CI again\.' ||
   fail "After the merge reads CI before resuming a recorded local deploy that is pending or passed"
+
+saved_take=$(jq -nc --arg m "$a" '{no_deploy: true, deploys: [], slices: {example: {
+  next: ("After the merge: take the deploy lock then check production for " + $m)
+}}}') || fail "build a resumed local deploy take with no record"
+resumed_route=$(printf '%s\n' "$saved_take" | jq -r --arg m "$a" --argjson locked true "$filter") ||
+  fail "apply the current flags to a recovered local deploy lock"
+[ "$resumed_route" = 0 ] || fail "a recovered command deploy with no record routes to $resumed_route, expected 0 with --no-deploy"
+local_take=$(printf '%s\n' "$before_ci" | sed -n '/Resume with .deploy\.command. and a recorded lock take/p')
+printf '%s\n' "$local_take" | grep -q 'Run the route filter.*before following the saved action' ||
+  fail "a recovered command deploy lock follows the saved action before applying route 0 with --no-deploy"
+printf '%s\n' "$local_take" | grep -q 'On .0., go to \*\*Finish\*\* before a production read or a command\.' ||
+  fail "route 0 after recovering a local lock can still read production or deploy"
+printf '%s\n' "$before_ci" | grep -Fq 'a lock take before a CI rerun follows **Take**' ||
+  fail "a recorded CI rerun lock take no longer follows the saved Take"

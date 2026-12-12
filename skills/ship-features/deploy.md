@@ -24,8 +24,8 @@ A run starts at `startedAt` and a completed run ends at `updatedAt`.
 - **Order.** Read the CI list first, then the deploy list. A CI push on the base that is not completed at the first read makes the gate wait. The seconds between the end of a CI run and the deploy run that GitHub creates for it are a limit of [SKILL.md](SKILL.md#limits).
 - **One read.** The second command reads all states of the deploy runs in one call, so a run that changes its status between two reads is never lost. An empty list from the second command that exits 0 means that no deploy run exists. Then no deploy is active, and no deploy failed. A command that exits non-zero is a failed read.
 - **An active deploy** is a run of the deploy list whose `status` is not `completed`, on any branch.
-- **Deploy runs** are completed, non-skipped runs. A source for a deploy of the base names `base.branch`. A CI source for a deploy of the base must also be a successful `push` of the configured `ci.workflow`. Use the known `source` when there is one. With an ambiguous [source](#workflow-deploy-source), include the run when any `possible_sources` can deploy the base. With `possible_sources` null, include the run because its source history is incomplete.
-- **The production commit** comes from the latest production evidence. Read [the deployment status](#current-deployment-record) first. Order its status time with the actual end times of publish steps or jobs. Use a workflow's `updatedAt` only as an upper bound when its action time is unknown. Read [job evidence](#workflow-production-proof) for possible deploys until the remaining bounds are older than the latest known status or action. A notification-only rerun leaves the earlier publish time in place.
+- **Deploy runs** are completed, non-skipped runs. Leave out a run when [job proof](#workflow-production-proof) establishes `production_no_change`. A source for a deploy of the base names `base.branch`. A CI source for a deploy of the base must also be a successful `push` of the configured `ci.workflow`. Use the known `source` when there is one. With an ambiguous [source](#workflow-deploy-source), include the run when any `possible_sources` can deploy the base. With `possible_sources` null, include the run because its source history is incomplete.
+- **The production commit** comes from the latest production evidence. Read [the deployment status](#current-deployment-record) first. When a verified success status names the exact job that published it, use the status time for that publish. This needs a known source with the same SHA or a complete source list whose production candidates all have that SHA. Order distinct actions by their status or publish times. Use a workflow's `updatedAt` only as an upper bound when its action time is unknown. Read [job evidence](#workflow-production-proof) for possible deploys until the remaining bounds are older than the latest known status or action. A notification-only rerun leaves the earlier publish time in place.
 - **Production is current** when the verified production SHA equals the tip of the base and no active deploy exists. The first line of the **Base** point of the [merge gate](#merge-gate) reads the tip.
 - **A run that is not completed.** While an active deploy exists, or a push run of `ci.workflow` on the base has a `status` other than `completed`, wait for it with the limits of [After the merge](#after-the-merge), then read again. This holds for `queued`, `pending`, `waiting`, `requested`, `in_progress` and each status that this file does not name. GitHub shows a run that a `concurrency` group holds as `pending`. A user merge can start these runs.
 
@@ -52,14 +52,26 @@ jq --arg base "<base.branch>" --argjson deployment "<current deployment JSON>" '
      elif .state == "failure" or .state == "error" then result("failed"; null; null)
      else result("unverified"; null; null) end)
     | .deployment = $deployment;
+  def agrees_with($sha):
+    if .source != null then .source.sha == $sha
+    elif (.possible_sources | type) == "array" then
+      [.possible_sources[] | select(base_source)]
+      | length > 0 and all(.[]; .sha == $sha)
+    else false end;
+  def same_publish($status):
+    $status.result == "verified"
+    and (.production_job_url | type == "string" and length > 0)
+    and .production_job_url == $status.deployment.production_job_url
+    and agrees_with($status.sha);
   ($deployment.status_at | try fromdateiso8601 catch null) as $status_at
   | if $deployment.reported_by_deploy == true and $status_at == null then
     result("unverified"; null; null) | .deployment = $deployment
   else
-    ([.[] | select(.status == "completed" and .conclusion != "skipped" and possible_base)
+    (($deployment | select(.reported_by_deploy == true) | deployment_outcome) // null) as $status
+    | ([.[] | select(.status == "completed" and .conclusion != "skipped" and possible_base)
+      | select(.production_no_change != true and (same_publish($status) | not))
       | {at: (.production_at // (.updatedAt | fromdateiso8601)), outcome: outcome}]
-     + [$deployment | select(.reported_by_deploy == true)
-        | {at: $status_at, outcome: deployment_outcome}])
+     + [$status | select(. != null) | {at: $status_at, outcome: .}])
     | group_by(.at) | last // []
     | map(.outcome)
     | if length == 0 then result("none"; null; null)
@@ -182,6 +194,8 @@ jq --argjson ci "<CI list JSON>" --argjson limit "<deploy start limit minutes>" 
 
 Read this before job evidence. Identify the production environment from the workflow or the deployment's `production_environment` flag. Read the environment across SHAs for the latest status reported by an actual release action. Keep its record in `deployment` with its id, URL, SHA, and `state`. Set `reported_by_deploy` to true and `status_at` to the status's `created_at`. Use the status time even when the deployment record itself was created earlier. A repair or rollback outside the workflow can supply this status. An environment status that reports the enclosing job's result needs job proof. A failed read of the required records gives no proof. An empty deployment list means there is no record. [Deployments API](https://docs.github.com/en/rest/deployments/deployments#list-deployments), [Deployment statuses API](https://docs.github.com/en/rest/deployments/statuses#list-deployment-statuses), [GitHub environments](https://docs.github.com/en/actions/how-tos/deploy/configure-and-manage-deployments/manage-environments#how-environments-relate-to-deployments)
 
+Set `deployment.production_job_url` only when the status came from the publish action in an identified job of a particular workflow attempt. Check the workflow at that run's commit and the job's result. Use the GitHub job's `html_url`. For example, match the status's `log_url` to that job when the workflow shows that the publish action writes this status with that link. A link to a workflow run alone does not identify an attempt.
+
 ```bash
 gh api --hostname <host> "repos/<repo>/deployments?environment=<production environment>&per_page=100"
 gh api --hostname <host> "repos/<repo>/deployments/<deployment id>/statuses"
@@ -193,27 +207,42 @@ Use job evidence when there is no authoritative deployment record or when a poss
 
 Set `no_rollback` to true only when the named step proves production on its own and the rest of the job and workflow could not undo it. This lets a successful publish prove production when a later step in the same job fails or the job is cancelled after publishing. When the whole job is the proof, require that job to pass.
 
-To read job evidence, pass the production job and step names in `job` and `publish_step`. Start at the deploy run's latest `attempt` and go back within that run. An omitted or wholly skipped job lets the search continue. Set `skip_publish_safe` to `true` only when the named step is the only action that can change production in each attempt under review. The search can then also continue past a completed job with that step explicitly skipped. Use `false` when the whole job is the proof or a skip could still change production. Stop at the first matching execution in each other case, including a failed publish or a missing step result. A failed read stops the search. [GitHub jobs API](https://docs.github.com/en/rest/actions/workflow-jobs#list-jobs-for-a-workflow-run-attempt), [GitHub job reruns](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/re-run-workflows-and-jobs)
+To read job evidence, pass the production job and step names in `job` and `publish_step`. Start at the deploy run's latest `attempt` and go back within that run. An omitted or wholly skipped job lets the search continue. Set `skip_publish_safe` to `true` only when the named step is the only action that can change production in each attempt under review. The search can then also continue past a completed job with that step explicitly skipped. Use `false` when the whole job is the proof or a skip could still change production. Stop at the first matching execution in each other case, including a failed publish or a missing step result. A failed read stops the search.
+
+The history proves no production change only when every attempt explicitly skipped the sole production step or the job that holds it. An omitted job still lets the search find an earlier publish. It gives no proof of no change when the search reaches the end. [GitHub jobs API](https://docs.github.com/en/rest/actions/workflow-jobs#list-jobs-for-a-workflow-run-attempt), [GitHub job reruns](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/re-run-workflows-and-jobs)
 
 ```bash
 attempt=<deploy attempt>
 jobs='[]'
+no_change=false
+all_skipped=true
 while [ "$attempt" -gt 0 ]; do
   pages=$(gh api --hostname <host> --paginate --slurp "repos/<repo>/actions/runs/<deploy id>/attempts/$attempt/jobs?per_page=100") || exit 1
-  jobs=$(printf '%s\n' "$pages" | jq -c --arg job "$job" --arg step "$publish_step" --argjson safe "$skip_publish_safe" '
-    [.[].jobs[] | select(.name == $job and .conclusion != "skipped")]
-    | if $safe and $step != "" and length == 1 and .[0].status == "completed" and
-         ([.[0].steps[]? | select(.name == $step)] | length == 1 and
-          .[0].status == "completed" and .[0].conclusion == "skipped")
-      then [] else . end
+  attempt_result=$(printf '%s\n' "$pages" | jq -ce --arg job "$job" --arg step "$publish_step" --argjson safe "$skip_publish_safe" '
+    def skipped: .status == "completed" and .conclusion == "skipped";
+    if type != "array" or length == 0 or any(.[]; (.jobs | type) != "array")
+    then error("unreadable job page")
+    else
+      [.[].jobs[] | select(.name == $job)] as $matching
+      | if $safe and $step != "" and ($matching | length) == 1 and $matching[0].status == "completed" and
+           (($matching[0] | skipped) or
+            ([$matching[0].steps[]? | select(.name == $step)] | length == 1 and (.[0] | skipped)))
+        then {jobs: [], skipped: true}
+        else {jobs: [$matching[] | select(skipped | not)], skipped: false} end
+    end
   ') || exit 1
+  jobs=$(printf '%s\n' "$attempt_result" | jq -c '.jobs') || exit 1
   [ "$jobs" = '[]' ] || break
+  printf '%s\n' "$attempt_result" | jq -e '.skipped' > /dev/null || all_skipped=false
   attempt=$((attempt - 1))
+  if [ "$attempt" -eq 0 ] && [ "$all_skipped" = true ]; then
+    no_change=true
+  fi
 done
-printf '%s\n' "$jobs"
+jq -nc --argjson jobs "$jobs" --argjson no_change "$no_change" '{jobs: $jobs, no_change: $no_change}'
 ```
 
-Pass the established job evidence to this filter. Use `{}` for missing evidence and `[]` when no job read supplies evidence. The filter keeps the release action's end time and the original workflow conclusion. A failed action gives an end time without a production SHA.
+Pass the job read result and the established production evidence to this filter. Use `{}` for missing production evidence and `{"jobs":[],"no_change":false}` when no job read supplies evidence. The filter keeps the release action's end time and the original workflow conclusion. A failed action gives an end time without a production SHA. A verified no-op sets `production_no_change` to true.
 
 ```bash
 jq --argjson jobs "<attempt jobs JSON>" --argjson evidence "<production evidence JSON>" '
@@ -227,18 +256,20 @@ jq --argjson jobs "<attempt jobs JSON>" --argjson evidence "<production evidence
              ((.[1:3] | tonumber) * 3600 + (.[4:6] | tonumber) * 60) *
              (if startswith("-") then -1 else 1 end) end)
     ) // null;
-  ([$jobs[] | select(.name == $evidence.job)] | only) as $job
+  ([$jobs.jobs[] | select(.name == $evidence.job)] | only) as $job
   | (if $evidence.step == "" then $job else
        [$job.steps[]? | select(.name == $evidence.step)] | only end) as $action
+  | .production_no_change = ($jobs.no_change == true and $jobs.jobs == [])
   | .production_at = (($action | select(.conclusion != "skipped") | end_time) // null)
   | .production_failed = ($action.status == "completed" and
       ($action.conclusion | type == "string" and . != "" and . != "success" and . != "skipped"))
-  | .production_sha = (if .production_at != null and ($action | succeeded)
-                         and ($job.status == "completed")
-                         and ($job.conclusion == "success" or (($job.conclusion == "failure" or $job.conclusion == "cancelled")
-                              and ($evidence.step | type == "string" and length > 0)
-                              and $evidence.no_rollback == true))
-                         and .source.sha == $evidence.sha
+  | (.production_at != null and ($action | succeeded)
+     and $job.status == "completed"
+     and ($job.conclusion == "success" or (($job.conclusion == "failure" or $job.conclusion == "cancelled")
+          and ($evidence.step | type == "string" and length > 0)
+          and $evidence.no_rollback == true))) as $published
+  | .production_job_url = (if $published then $job.html_url else null end)
+  | .production_sha = (if $published and .source.sha == $evidence.sha
                          and (.source.sha | type == "string" and test("^[0-9a-f]{40}$"))
                        then .source.sha else null end)
 ' <deploy run>
@@ -375,7 +406,8 @@ Run this procedure for each merged pull request of a slice, also for a merge by 
 2. **Waits.** Use the first case that applies.
    - If `failures` already records an accepted hammer failure for this merge SHA, slice and pull request, go to **Finish**. If `next` records the decision to accept a failed deploy by command with hammer, continue at point 7 of [Deploy by command](#deploy-by-command).
    - A Resume whose `next` says a newer owned pull request must cover this merge follows **Older merge of the same run** in [Deploy by command](#deploy-by-command).
-   - A Resume whose `next` records a lock take follows **Take** in [Merge lock](#merge-lock).
+   - A Resume with `deploy.command` and a recorded lock take reads the lock again. Use current ownership for `<locked>`. Run the route filter in [Deploy by command](#deploy-by-command) with the current ledger before following the saved action. On `0`, go to **Finish** before a production read or a command. Follow the route for each other result.
+   - A Resume whose `next` records a lock take before a CI rerun follows **Take** in [Merge lock](#merge-lock).
    - For a failed deploy by command on Resume, use the route filter before entering Repair. Follow the result of [Deploy by command](#deploy-by-command), also when `next` records Repair.
    - For each other record in `deploys` for this `merge_sha`, use the same route filter before reading CI again.
    - A Resume whose `next` records terminal CI repair follows [Deploy repair](#deploy-repair). With `deploy.workflow`, follow the same section when `next` records a failed deploy's Repair.
@@ -510,7 +542,7 @@ jq -r --arg m "<merge_sha>" --argjson locked "<locked>" '.no_deploy as $off | [.
 
 **Deploy off.** With `no_deploy` true, the filter prints `0` for a merge without a record and for a past failure whose pull request has no lock. A failed deploy whose pull request holds the lock goes to point 8. A record whose `result` is null continues to its result at point 2 or point 4. A merge finished with `0` gets no deploy later, also after a Resume with `--deploy`. The [final report](#final-report) says when the user deploys the tip of the base.
 
-**Take before a command.** Points 1 and 2 need this pull request's lock. This also applies to a merge by the user and to a merge recorded before the lock existed. When the lock is free, take it by [Merge lock](#merge-lock). When another pull request holds it, write `After the merge: wait for merge lock for pull request <number>` in `next`. Use [Waiting for the merge lock](SKILL.md#waiting-for-the-merge-lock), then run [After the merge](#after-the-merge) again. When point 4 finds that a recorded command never ran, it goes back through this check before points 2 and 3.
+**Take before a command.** Points 1 and 2 need this pull request's lock. This also applies to a merge by the user and to a merge recorded before the lock existed. When the lock is free, take it by [Merge lock](#merge-lock). Name `deploy.command` in the take so Resume uses the route in [After the merge](#after-the-merge). When another pull request holds it, write `After the merge: wait for merge lock for pull request <number>` in `next`. Use [Waiting for the merge lock](SKILL.md#waiting-for-the-merge-lock), then run [After the merge](#after-the-merge) again. When point 4 finds that a recorded command never ran, it goes back through this check before points 2 and 3.
 
 Once the lock is held, read [Production of a merge](#production-of-a-merge). On a failed read, stop as [Production by command](#production-by-command) says. If the valid production SHA equals or contains the merge SHA, the deploy wait passes without a command. If a record already exists for that command, keep it. Write `result: passed`, `exit: null`, the observed SHA to `version`, and the time to `ended`. Then go to point 6 for a worktree that already exists and go to point 7.
 

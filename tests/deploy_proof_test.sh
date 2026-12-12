@@ -19,9 +19,12 @@ job_evidence='{"job":"Ship release","step":"Publish","sha":"'$merge_sha'"}'
 deployment_evidence() {
   printf '%s\n' "$1" | jq -c '.deployment // {} | if has("state") then .status_at = "2026-12-01T10:04:00Z" else . end'
 }
+job_read_result() {
+  printf '%s\n' "$1" | jq -c 'if type == "array" then {jobs: ., no_change: false} else . end'
+}
 check() {
   deployment=$(deployment_evidence "$3")
-  got=$(printf '%s\n' "$new_deploy" | jq -r --arg base release --argjson older "${5:-$old_deploy}" --argjson jobs "$2" --argjson evidence "$3" --argjson deployment "$deployment" "($proof_filter) | [\$older, .] | ($production_filter) | .sha // .result") ||
+  got=$(printf '%s\n' "$new_deploy" | jq -r --arg base release --argjson older "${5:-$old_deploy}" --argjson jobs "$(job_read_result "$2")" --argjson evidence "$3" --argjson deployment "$deployment" "($proof_filter) | [\$older, .] | ($production_filter) | .sha // .result") ||
     fail "production filter failed on $4"
   [ "$got" = "$1" ] || fail "$4 gives $got, $1 expected"
 }
@@ -62,7 +65,7 @@ jobs_read=$(awk '
   reading && (/^```/ || /^gh api .*"repos\/<repo>\/deployments/) { exit }
   reading { print }
 ' "$doc" | sed -e 's/<host>/github.test/g' -e 's|<repo>|example/project|g' -e 's/<deploy id>/42/g' \
-  -e 's/<deploy attempt>/2/g')
+  -e "s/<deploy attempt>/\$current_attempt/g")
 [ -n "$jobs_read" ] || fail "deploy.md has no production job read"
 
 read_jobs() (
@@ -75,6 +78,8 @@ read_jobs() (
   publish_step=Publish
   # shellcheck disable=SC2034
   skip_publish_safe=${3:-false}
+  # shellcheck disable=SC2034
+  current_attempt=${4:-2}
   # shellcheck disable=SC2317
   gh() {
     case "$*" in
@@ -82,7 +87,10 @@ read_jobs() (
       *'/runs/42/attempts/1/jobs?per_page=100') response=$earlier_jobs ;;
       *) fail "unexpected GitHub read: $*" ;;
     esac
-    [ "$response" != unreadable ] || return 1
+    case "$response" in
+      unreadable) return 1 ;;
+      no_page) printf '[]\n'; return ;;
+    esac
     jq -nc --argjson jobs "$response" '[{jobs: $jobs}]'
   }
   eval "$jobs_read"
@@ -105,6 +113,20 @@ safe_skip_time=$(printf '%s\n' "$new_deploy" | jq -r --argjson jobs "$safe_skip_
   "($proof_filter) | .production_at") || fail "read the earlier successful publish time"
 [ "$safe_skip_time" = "$(jq -nr '"2026-12-01T10:00:00Z" | fromdateiso8601')" ] ||
   fail "the safe skipped rerun changed the earlier successful publish time"
+redispatch_jobs=$(read_jobs unreadable "$later_skip_jobs" true 1) || fail "read the skipped Publish from a single-attempt redispatch"
+automatic_deploy=$new_deploy
+new_deploy=$(printf '%s\n' "$new_deploy" | jq -c --arg sha "$old_sha" '
+  .event = "workflow_dispatch" | .databaseId = 42 | .attempt = 1 | .headSha = $sha |
+  .headBranch = "release" | .source = {branch: "release", sha: $sha}')
+redispatch_evidence=$(printf '%s\n' "$job_evidence" | jq -c --arg sha "$old_sha" '.sha = $sha')
+check "$old_sha" "$redispatch_jobs" "$redispatch_evidence" "a skipped redispatch of the already-live SHA leaves production verified"
+new_deploy=$automatic_deploy
+verified_no_op_jobs=$(read_jobs "$later_skip_jobs" "$skipped_job" true) || fail "read a safe skip with no earlier Publish"
+check "$old_sha" "$verified_no_op_jobs" "$job_evidence" "a newer workflow that cannot change the preceding deployment"
+unknown_skip_jobs=$(read_jobs "$later_skip_jobs" "$notification_jobs" true) || fail "read a safe skip with an omitted earlier production job"
+check unverified "$unknown_skip_jobs" "$job_evidence" "a skipped Publish with an omitted production job in another attempt"
+omitted_jobs=$(read_jobs "$notification_jobs" "$notification_jobs" true) || fail "read attempts without the production job"
+check unverified "$omitted_jobs" "$job_evidence" "a newer workflow with no explicit Publish evidence in any attempt"
 missing_publish_jobs=$(printf '%s\n' "$skipped_jobs" | jq -c '.[1].steps = []')
 superseding_jobs=$(read_jobs "$missing_publish_jobs" "$passed_jobs" true) || fail "read the job with a missing Publish step"
 check unverified "$superseding_jobs" "$job_evidence" "a newer job with no explicit result for the Publish step"
@@ -113,6 +135,9 @@ superseding_jobs=$(read_jobs "$failed_publish_jobs" "$passed_jobs" true) || fail
 check failed "$superseding_jobs" "$job_evidence" "a rerun whose Publish step ran and failed"
 if read_jobs "$skipped_jobs" unreadable true >/dev/null; then
   fail "a safe skipped Publish supplied proof when the earlier attempt was unreadable"
+fi
+if read_jobs "$skipped_jobs" no_page true >/dev/null 2>&1; then
+  fail "a safe skipped Publish supplied proof when the earlier attempt returned no page"
 fi
 superseding_jobs=$(read_jobs "$passed_jobs" unreadable) || fail "the latest execution should not need older job history"
 check "$merge_sha" "$superseding_jobs" "$job_evidence" "a successful execution in the latest attempt"
@@ -127,7 +152,7 @@ new_deploy=$(printf '%s\n' "$new_deploy" | jq -c '.updatedAt = "2026-12-01T10:03
 check "$old_sha" "$earlier_after_rerun" "$job_evidence" "a later production release followed by an earlier run's notification rerun" "$later_deploy"
 
 later_failed_jobs=$(printf '%s\n' "$passed_jobs" | jq -c '.[1].steps[0] |= (.conclusion = "failure" | .completed_at = "2026-12-01T10:01:00Z")')
-later_failure=$(printf '%s\n' "$later_deploy" | jq -c --argjson jobs "$later_failed_jobs" --argjson evidence "$wrong_sha" "$proof_filter")
+later_failure=$(printf '%s\n' "$later_deploy" | jq -c --argjson jobs "$(job_read_result "$later_failed_jobs")" --argjson evidence "$wrong_sha" "$proof_filter")
 check failed "$earlier_after_rerun" "$job_evidence" "a later publication failure followed by an earlier run's notification rerun" "$later_failure"
 tied_deploy=$(printf '%s\n' "$later_deploy" | jq -c '.production_at = ("2026-12-01T10:00:00Z" | fromdateiso8601) + 0.25')
 check unverified "$earlier_after_rerun" "$job_evidence" "different releases with the same publication time" "$tied_deploy"
@@ -141,7 +166,7 @@ check "$merge_sha" "$publish_then_notify_fails" "$publish_no_rollback" "a succes
 check failed "$publish_then_notify_fails" "$job_evidence" "a failed production job without proof that the successful step was final"
 failed_whole_job=$(printf '%s\n' "$publish_no_rollback" | jq -c '.step = ""')
 check failed "$publish_then_notify_fails" "$failed_whole_job" "a failed whole job whose proof requires job success"
-publication=$(printf '%s\n' "$new_deploy" | jq -c --argjson jobs "$publish_then_notify_fails" --argjson evidence "$publish_no_rollback" \
+publication=$(printf '%s\n' "$new_deploy" | jq -c --argjson jobs "$(job_read_result "$publish_then_notify_fails")" --argjson evidence "$publish_no_rollback" \
   "($proof_filter) | [.conclusion, .production_at]") || fail "read the publish step's time"
 expected_publication=$(jq -nc '["failure", ("2026-12-01T10:00:00Z" | fromdateiso8601)]')
 [ "$publication" = "$expected_publication" ] || fail "publication changed the raw conclusion or used a later step's time: $publication"
