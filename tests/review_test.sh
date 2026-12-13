@@ -4,6 +4,8 @@ root=$(cd "$(dirname "$0")/.." && pwd)
 fail() { echo "  review_test: $*" >&2; exit 1; }
 tmp=$(cd "$(mktemp -d)" && pwd -P)
 trap 'rm -rf "$tmp"' EXIT
+skill="$tmp/Ship Skill"
+ln -s "$root/skills/ship-features" "$skill" || fail "cannot link the skill"
 main="$tmp/My Shop" worktree_dir="../My Shop.worktrees" state_dir=tmp/ship-features
 wt="$main/$worktree_dir/r1-s1" run="$main/$state_dir/runs/r1"
 hist="$wt/var/review" out="$run/slice-s1/review-pr7-r1-t1"
@@ -20,7 +22,7 @@ block() {
   sed -n "/$1/,/$2/p" "$root/skills/ship-features/review.md" | sed -n "/^ *${fence}bash\$/,/^ *${fence}\$/p" | grep -v -e "$fence" | sed -e 's/^   //' \
     -e "s|<worktree>|$wt|g" -e "s|<head sha>|$head|g" -e 's|<base.remote>|origin|g' -e 's|<base.branch>|main|g' -e 's|<review.history_dir>|var/review|g' \
     -e "s|<run directory>|$run|g" -e 's/<id>/s1/g' -e 's/<number>/7/g' -e "s|<out>|$3|g" -e 's/<review.blocking>/[0,1]/g' \
-    -e 's/ <review.flags.<review agent> ...>//' -e "s|<skill>|$root/skills/ship-features|g" -e 's/<review agent>/fake/g' -e 's/<review model>/m/g' -e 's/<review effort>/e/g' \
+    -e 's/ <review.flags.<review agent> ...>//' -e "s|<skill>|$skill|g" -e 's/<review agent>/fake/g' -e 's/<review model>/m/g' -e 's/<review effort>/e/g' \
     -e 's/<rules.file>/AGENTS.md/g' -e 's/<review.rules_heading>/## Review/g' > "$tmp/block.sh"
 }
 prep() {
@@ -65,7 +67,6 @@ verdict 6 correct "$tag" '[]' '{"approved":false,"send":["[P1] Tag only a.sh"],"
 verdict 7 correct "$p2" '[]' '{"approved":true,"send":["[P2] A slow loop a.sh"],"follow_ups":["[P2] A slow loop"]}' "a correct verdict with an open P2 only"
 
 # Standalone initialization and review use only run-owned artifact paths.
-skill="$root/skills/ship-features"
 standalone_main="$tmp/Standalone Shop"
 standalone_remote="$tmp/standalone-origin.git"
 standalone_run="$tmp/standalone run"

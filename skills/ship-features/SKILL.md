@@ -13,7 +13,7 @@ Arguments: `$ARGUMENTS`. When this line shows the literal text `$ARGUMENTS`, tak
 
 You are the orchestrator. You stand in for the user from the end of preflight to the final report. You order the slices, start one sub session for each slice, approve each gate, run the review of each pull request head, and send the findings back. The sub session writes each line of code and each fix. A reviewer in a new session judges each head, so the author never grades its own work.
 
-**Skill directory.** `<skill>` is the directory of this file. Run each script as `sh <skill>/scripts/<name>.sh` and each adapter as `sh <skill>/adapters/<agent>.sh`. Each one prints one JSON line and uses its exit status. [adapters/README.md](adapters/README.md) is the adapter contract.
+**Skill directory.** `<skill>` is the directory of this file. Run each script as `sh "<skill>/scripts/<name>.sh"` and each adapter as `sh "<skill>/adapters/<agent>.sh"`. Each one prints one JSON line and uses its exit status. [adapters/README.md](adapters/README.md) is the adapter contract.
 
 **Config.** `.ship-features.yml` of the repository holds each project value. [config.md](config.md) has each key and its default. Each later step reads the config from `config` of the ledger. The rules of the code are in `rules.file`. This skill names its sections and repeats none of them. Your checkout can be behind the base branch, so read `rules.file`, `backlog.file` and each file of the base with `git show <base.remote>/<base.branch>:<path>` after `git fetch <base.remote> <base.branch>`.
 
@@ -68,13 +68,13 @@ This is how each step runs a turn of a sub session, a review or a probe. Each ve
 2. Start the verb as a detached process, with the flags of the config as the last arguments:
 
    ```bash
-   nohup sh <skill>/adapters/<agent>.sh start "<worktree>" "<brief>" <model> <effort> "<out prefix>" <flags ...> > "<out prefix>.out" 2>&1 &
+   nohup sh "<skill>/adapters/<agent>.sh" start "<worktree>" "<brief>" <model> <effort> "<out prefix>" <flags ...> > "<out prefix>.out" 2>&1 &
    ```
 
    `<out prefix>.out` keeps the last output of the adapter, also when it could not write `.exit`.
 
    Write the owner that waits (`sub_session` for a turn) to the ledger.
-3. Wait with `sh <skill>/scripts/wait.sh "<out prefix>" <out_started> <limit> <limits.stall_minutes> "<worktree>"`. When your agent can run a command in the background and continue you when it exits, run it that way with the limit 86400. In each other case, run it in the foreground with a limit below the command time limit of your agent (1500 for Codex), and run it again while the result is `timeout`. With more than one turn in flight, use the limit 60 for each one in turn, and handle each one that has a result. `wait.sh` exits 0 for `done` and `stopped`, 1 for `timeout`, 2 for `dead`, `not_started` and `stalled`, and 3 for `unknown`.
+3. Wait with `sh "<skill>/scripts/wait.sh" "<out prefix>" <out_started> <limit> <limits.stall_minutes> "<worktree>"`. When your agent can run a command in the background and continue you when it exits, run it that way with the limit 86400. In each other case, run it in the foreground with a limit below the command time limit of your agent (1500 for Codex), and run it again while the result is `timeout`. With more than one turn in flight, use the limit 60 for each one in turn, and handle each one that has a result. `wait.sh` exits 0 for `done` and `stopped`, 1 for `timeout`, 2 for `dead`, `not_started` and `stalled`, and 3 for `unknown`.
 
    While a slice waits for the [merge lock](#waiting-for-the-merge-lock), use that section's wait limit.
 4. Act on the result by this table. [Resume](#resume) uses it too:

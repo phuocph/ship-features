@@ -59,7 +59,7 @@ The `GO` turn fetches the base, creates the branch of the ledger with `git check
 The orchestrator does not wait for the messages that the app sends when a session ends a turn. The app holds those messages after many of them in a row without a user message. Run `wait.sh` on the report file of the worktree, in the background with the limit 86400, except in preflight:
 
 ```bash
-sh <skill>/scripts/wait.sh --report "<worktree>/<state_dir>/report-<run id>-<slice id>.md" <report_seen> "<out prefix>" <started at> 86400 <limits.stall_minutes> "<worktree>"
+sh "<skill>/scripts/wait.sh" --report "<worktree>/<state_dir>/report-<run id>-<slice id>.md" <report_seen> "<out prefix>" <started at> 86400 <limits.stall_minutes> "<worktree>"
 ```
 
 `<started at>` is `out_started` for the first wait of a turn.

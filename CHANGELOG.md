@@ -2,6 +2,7 @@
 
 ## 0.7.0
 
+- Each documented `sh <skill>/...` command quotes the skill path, so a plugin installed under a path with a space runs its scripts and adapters.
 - A standalone local deploy checks the base tip after its final fetch. Standalone CI requires clean tracked files at launch. A pull request held by an ended run reports the run to resume.
 - `--merge-pr <number>` reviews one existing pull request, then uses the shared merge lock and deploy steps. `--no-review` approves the current head. A rebase keeps the approval only when the patches match and the published head passes its checks. A blocked pull request stays open with its reason in the report. Standalone review uses the base rules. The run waits for expected checks after a rebase and resumes a recorded local CI launch.
 - Production verification orders distinct release actions by time. It counts a publish and its own authoritative status once. A settled workflow wait can use authoritative production evidence when its CI source is ambiguous. Publish proof survives an unrelated cancellation or a rerun that safely skips an already shipped SHA. A verified no-op redispatch leaves the preceding release visible. A failed Resume deploy check releases an idle lock on a confirmed open pull request.
