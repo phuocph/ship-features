@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.6.0
+## 0.7.0
 
 - A standalone local deploy checks the base tip after its final fetch. Standalone CI requires clean tracked files at launch. A pull request held by an ended run reports the run to resume.
 - `--merge-pr <number>` reviews one existing pull request, then uses the shared merge lock and deploy steps. `--no-review` approves the current head. A rebase keeps the approval only when the patches match and the published head passes its checks. A blocked pull request stays open with its reason in the report. Standalone review uses the base rules. The run waits for expected checks after a rebase and resumes a recorded local CI launch.
@@ -9,6 +9,9 @@
 - Workflow deploy verification uses the source CI attempt for `workflow_run` deploys. It reads prior attempts and finds one-to-one matches in overlapping history, including across page boundaries. Children that could only have come from non-production CI leave verified production visible. An authoritative deployment record can verify production after a repair outside the workflow. Otherwise the time of the actual production action orders the job evidence. Notification reruns leave that order in place.
 - Resume checks a recorded local deploy before reading CI again. It applies the current `--no-deploy` choice after recovering an interrupted local deploy lock. A recovered pre-merge lock restarts the gate with the same ownership. Merge-off Resume skips a saved pre-merge wait. A resumed workflow wait can finish when production runs the current base tip and that tip contains the merge. When only CI needs repair, Resume with `--no-deploy` returns to CI before reading production.
 - A known failure from the current deployment record counts as a failed deploy. Verified production determines whether a held workflow wait passes. A successful publish can prove delivery even when a later notification fails, and the report keeps the workflow failure.
+
+## 0.6.0
+
 - `sub_session.runner: auto` chooses the runner from the main agent in preflight, and needs `sub_session.flags.<agent>` whenever it chooses `cli`. See [config.md](skills/ship-features/config.md#runner). The preflight message, the dry run result and the report of `check` name the chosen runner and the reason. The ledger keeps the chosen runner, never `auto`, and Resume uses it. A Resume of a `desktop` run outside a Claude Desktop chat stops before each write. The default stays `cli`, so a config of 0.5.0 runs as before.
 - The flag `--no-merge` starts a run that merges no pull request. For each approved pull request, the merge gate runs only its points **Pull request** and **User items**. A pull request with a user item parks with `user_item`, as before. Each other approved pull request stays open, and its slice parks with the new park reason `merge_off`. Preflight and Resume run no deploy check for such a run. The first line of the preflight message and the final report say that the run merges nothing. For each parked slice, the row of the final report says what the user does to start it again. The report says that `--merge` is a choice for the whole run.
 - The ledger keeps the choice in the new field `no_merge`, so a Resume without a flag merges nothing too. `--run <run id> --merge` writes `no_merge: false`, and each slice parked with `merge_off` runs the whole merge gate. A slice parked with `merge_off` also continues after the user merges its pull request and calls `--run <run id>`. A call with both `--merge` and `--no-merge` stops before each write.
