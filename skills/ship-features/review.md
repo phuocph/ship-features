@@ -25,7 +25,7 @@ Step 5 of [ship-features](SKILL.md). A `pr_open` report starts a round. Each rev
    r="<run directory>/slice-<id>/review-pr<number>-replies.md"
    [ ! -e "$r" ] || cp "$r" "<review.history_dir>/replies.md" || exit 94
    echo "<head sha>" > "<out>.head" || exit 95
-   SHIP_FEATURES_REVIEW_HISTORY=<review.history_dir> nohup sh <skill>/adapters/<review agent>.sh review "<worktree>" <base.remote>/<base.branch> <review model> <review effort> "<out>" <rules.file> "<review.rules_heading>" <review.flags.<review agent> ...> > "<out>.out" 2>&1 &
+   SHIP_FEATURES_REVIEW_HISTORY=<review.history_dir> nohup sh "<skill>/adapters/<review agent>.sh" review "<worktree>" <base.remote>/<base.branch> <review model> <review effort> "<out>" <rules.file> "<review.rules_heading>" <review.flags.<review agent> ...> > "<out>.out" 2>&1 &
    ```
 
    Git must ignore `review.history_dir` in the worktree. The directory belongs to the review. The preparation removes the directory with `rm -rf` on the path itself, never on a glob inside it. Then it copies the comment of each earlier round of this pull request, and the replies of **Real use** as `replies.md`. The first round copies nothing. Write `owner: orchestrator` and point 3 with `<out>` in `next`.

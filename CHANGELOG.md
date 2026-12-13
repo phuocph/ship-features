@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.7.1
+
+- Each documented `sh <skill>/...` command quotes the skill path, so a plugin installed under a path with a space runs its scripts and adapters.
+
 ## 0.7.0
 
 - A standalone local deploy checks the base tip after its final fetch. Standalone CI requires clean tracked files at launch. A pull request held by an ended run reports the run to resume.
